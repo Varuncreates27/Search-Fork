@@ -74,10 +74,44 @@ A page edge to edge, the address in one Liquid Glass pill at the bottom, built-i
 
 ---
 
+## How Search compares on Android
+
+<div align="center">
+  <img src="docs/assets/07-comparison.jpg" alt="Android Browser Comparison Chart — Search vs Chrome, Brave, Firefox, Samsung Internet, Arc Search, and Edge" width="100%" />
+</div>
+
+<details>
+<summary>View accessible Markdown comparison table</summary>
+
+<br />
+
+| Compare | **Search** | Chrome | Brave | Firefox | Samsung | Arc Search | Edge |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Engine** | **WebView** | Chromium | Chromium | Gecko | Chromium | Chromium | Chromium |
+| **Engine already in Android** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **APK size (R8 release)** | **1.65 MB** | ~260 MB | ~275 MB | ~105 MB | ~130 MB | ~95 MB | ~175 MB |
+| **Memory at rest** | **~85 MB** | ~240 MB | ~260 MB | ~210 MB | ~200 MB | ~180 MB | ~290 MB |
+| **Spaces** | ✅ Custom colors | ❌ | ❌ | ❌ | ❌ | ❌ | 🟡 |
+| **Foldable sidebar** | ✅ Full / icons | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **In-app split view** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Imports Arc / Chrome / Firefox** | ✅ HTML & JSON | 🟡 | 🟡 | 🟡 | ❌ | ❌ | 🟡 |
+| **Blocks ads by default** | ✅ | ❌ | ✅ | 🟡 | 🟡 | ✅ | 🟡 |
+| **YouTube ad skipper** | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Element zapper & site CSS** | ✅ | ❌ | 🟡 | ❌ | ❌ | ❌ | ❌ |
+| **Reader mode & Dusk dark** | ✅ + Markdown | 🟡 | 🟡 | ✅ | ✅ | ❌ | ✅ |
+| **No account needed** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Open source** | ✅ MIT | 🟡 | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **No AI bloat by default** | ✅ | ❌ | ❌ | 🟡 | ❌ | ❌ | ❌ |
+| **No telemetry by default** | ✅ | ❌ | 🟡 | 🟡 | ❌ | ❌ | ❌ |
+
+</details>
+
+---
+
 ## Download
 
-- **Latest Release APK:** Download `Search.apk` directly from the [**Releases**](https://github.com/Varuncreates27/Search-Fork/releases) page.
-- **R8-Minified Cloud Builds:** Every commit to `main` automatically builds a shrunk, R8-optimized `Search.apk` (~2.5–3.2 MB) via [**GitHub Actions**](https://github.com/Varuncreates27/Search-Fork/actions).
+- **Latest Release APK (`1.65 MB`, R8-minified):** Download `Search-v1.0.0.apk` directly from the [**Releases**](https://github.com/Varuncreates27/Search-Fork/releases) page.
+- **Automated Cloud Builds:** Every commit to `main` automatically builds a shrunk, R8-optimized `Search.apk` via [**GitHub Actions**](https://github.com/Varuncreates27/Search-Fork/actions).
 
 ---
 
@@ -165,7 +199,7 @@ app/src/main/java/com/search/browser/
 - **Gradle 8.11.1+**
 
 ```bash
-# R8-minified & resource-shrunk release APK (~2.5–3.2 MB)
+# R8-minified & resource-shrunk release APK (1.65 MB)
 gradle assembleRelease
 
 # Fast unminified release APK (for quick local testing)
@@ -174,7 +208,7 @@ gradle assembleFastRelease
 
 ### Automated R8 Builds via GitHub Actions
 
-`.github/workflows/build-apk.yml` automatically compiles the **R8-minified, resource-shrunk `assembleRelease` APK** (`Search.apk`) on every push to `main`, pull request, or manual **Run workflow** dispatch — shrinking the APK by ~55–65% compared to unminified builds.
+`.github/workflows/build-apk.yml` automatically compiles the **R8-minified, resource-shrunk `assembleRelease` APK** (`1.65 MB`) on every push to `main`, pull request, or manual **Run workflow** dispatch — cutting the APK size by ~76% compared to unminified builds.
 
 ---
 
