@@ -78,7 +78,7 @@ fun WhatsPlayingOverlay(browser: BrowserState) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.24f))
+                .background(Color.Black.copy(alpha = if (palette.isDark) 0.28f else 0.14f))
                 .clickable { browser.whatsPlayingExpanded = false }
                 .padding(horizontal = 18.dp, vertical = 64.dp),
             contentAlignment = Alignment.TopCenter
@@ -87,10 +87,8 @@ fun WhatsPlayingOverlay(browser: BrowserState) {
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .shadow(22.dp, RoundedCornerShape(24.dp))
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(palette.ground)
-                    .border(0.75.dp, palette.hairline, RoundedCornerShape(24.dp))
+                    .shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = palette.ink.copy(alpha = 0.16f))
+                    .liquidGlass(palette, RoundedCornerShape(24.dp), strongTint = true)
                     .clickable(enabled = false, onClick = {})
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)

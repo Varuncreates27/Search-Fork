@@ -125,9 +125,6 @@ class BrowserState(
                 )
         }
 
-    val whatsPlayingTab: Tab?
-        get() = whatsPlayingTabs.firstOrNull()
-
     fun spaceNameFor(tab: Tab): String =
         if (tab.isPrivate) "Private"
         else spaces.firstOrNull { it.id == tab.spaceId }?.name ?: "Home"
@@ -174,7 +171,18 @@ class BrowserState(
 
     var pillFolded by mutableStateOf(false)
         private set
+    var backdropFrameTick by mutableStateOf(0)
+        private set
     private var scrollAccum = 0
+    private var lastBackdropBumpMs = 0L
+
+    fun bumpBackdrop() {
+        val now = System.currentTimeMillis()
+        if (now - lastBackdropBumpMs >= 16L) {
+            lastBackdropBumpMs = now
+            backdropFrameTick++
+        }
+    }
 
     var fullscreenView by mutableStateOf<View?>(null)
         private set
@@ -268,10 +276,12 @@ class BrowserState(
 
                 override fun onProgressChanged(progress: Int) {
                     tab.progress = progress / 100f
+                    if (tab.id == activeId) bumpBackdrop()
                 }
 
                 override fun onLoadingChanged(loading: Boolean) {
                     tab.loading = loading
+                    if (tab.id == activeId) bumpBackdrop()
                 }
 
                 override fun onHistoryStateChanged(canBack: Boolean, canForward: Boolean) {
@@ -280,7 +290,9 @@ class BrowserState(
                 }
 
                 override fun onScrollDelta(dy: Int, scrollY: Int) {
-                    if (tab.id != activeId || editing || showingTabs || holding || zapping != null) return
+                    if (tab.id != activeId) return
+                    bumpBackdrop()
+                    if (editing || showingTabs || holding || zapping != null) return
                     if (scrollY <= 12) {
                         scrollAccum = 0
                         if (pillFolded) pillFolded = false
@@ -307,9 +319,16 @@ class BrowserState(
                             translatePage(tab)
                         }
                     }
-                    tab.captureSnapshot(force = false)
+                    tab.captureSnapshot(force = true)
                     trimSnapshots()
                     scheduleSessionSave()
+                    // Re-capture after dynamic SPA paint settles (fixes blank Google/SPA previews)
+                    scope.launch {
+                        delay(450)
+                        if (tab.id == activeId && !tab.isBlank) {
+                            tab.captureSnapshot(force = true)
+                        }
+                    }
                 }
 
                 override fun onMediaPlayingChanged(playing: Boolean, hasVideo: Boolean) {

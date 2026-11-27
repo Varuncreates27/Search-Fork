@@ -39,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,14 +68,14 @@ fun HoldMenu(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (palette.isDark) 0.28f else 0.12f))
+            .background(palette.ground.copy(alpha = if (palette.isDark) 0.24f else 0.14f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
             modifier = Modifier
                 .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, bottom = 68.dp, top = 16.dp)
+                .padding(start = 18.dp, end = 18.dp, bottom = 76.dp, top = 16.dp)
                 .widthIn(max = 356.dp)
                 .heightIn(max = 540.dp)
                 .shadow(22.dp, RoundedCornerShape(26.dp), ambientColor = palette.ink.copy(alpha = 0.14f))

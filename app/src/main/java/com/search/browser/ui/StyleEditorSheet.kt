@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,18 +57,12 @@ fun StyleEditorSheet(
         "Calm sepia" to "html, body { background: #f6f1e6 !important; color: #2a241d !important; }"
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.ground,
-        contentColor = palette.ink
-    ) {
+    LiquidGlassSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .imePadding()
-                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 22.dp),
+                .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -103,7 +94,7 @@ fun StyleEditorSheet(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(palette.wash)
+                            .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
                             .clickable {
                                 css = if (css.isBlank()) snippet else "$css\n$snippet"
                             }
@@ -120,7 +111,7 @@ fun StyleEditorSheet(
                     .fillMaxWidth()
                     .height(170.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(palette.wash)
+                    .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
                     .padding(14.dp)
             ) {
                 if (css.isEmpty()) {

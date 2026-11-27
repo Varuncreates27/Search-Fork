@@ -12,13 +12,12 @@ import android.view.WindowManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -33,6 +32,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,8 +59,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.delay
@@ -68,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,16 +82,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.search.browser.model.Address
 import com.search.browser.model.BrowserState
 import com.search.browser.model.HomeWall
-import com.search.browser.model.Look
 import com.search.browser.model.Tab
 import com.search.browser.ui.AddressFieldOverlay
 import com.search.browser.ui.BookmarksSheet
+import com.search.browser.ui.BottomProgressiveBlur
 import com.search.browser.ui.DownloadsSheet
 import com.search.browser.ui.DuskWarningPopup
 import com.search.browser.ui.FindBar
 import com.search.browser.ui.FloatingVideoOverlay
 import com.search.browser.ui.HistorySheet
 import com.search.browser.ui.HoldMenu
+import com.search.browser.ui.LocalLiquidBackdrop
 import com.search.browser.ui.LocalSearchPalette
 import com.search.browser.ui.PeekOverlay
 import com.search.browser.ui.PillBar
@@ -97,6 +103,10 @@ import com.search.browser.ui.Sidebar
 import com.search.browser.ui.SiteSheet
 import com.search.browser.ui.StartPage
 import com.search.browser.ui.StyleEditorSheet
+import com.search.browser.ui.buildIos26VibrancyEffect
+import com.search.browser.ui.buildSubtleBackdropEffect
+import com.search.browser.ui.liquidBackdropSource
+import com.search.browser.ui.rememberLiquidBackdropState
 import com.search.browser.ui.TabsSheet
 import com.search.browser.ui.TopChromeStack
 import com.search.browser.ui.UpdateDialog
@@ -107,7 +117,7 @@ import com.search.browser.ui.searchGlass
 import java.io.File
 import java.io.FileOutputStream
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
     private lateinit var browser: BrowserState
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
@@ -205,6 +215,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
@@ -239,20 +250,10 @@ class MainActivity : AppCompatActivity() {
                 monochromeAmoled = browser.prefs.monochromeAmoled,
                 activeSpaceColourIndex = activeSpaceColour,
                 spaceColourEnabled = browser.prefs.spaceColourEnabled,
-                faviconsAsLetters = browser.prefs.faviconsAsLetters
+                faviconsAsLetters = browser.prefs.faviconsAsLetters,
+                glassEnabled = browser.prefs.glass
             ) { isDark ->
                 val showStatusBar = browser.prefs.showStatusBar
-                val lookPref = browser.prefs.look
-                LaunchedEffect(lookPref) {
-                    val nightMode = when (lookPref) {
-                        Look.SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                        Look.LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-                        Look.DARK -> AppCompatDelegate.MODE_NIGHT_YES
-                    }
-                    if (AppCompatDelegate.getDefaultNightMode() != nightMode) {
-                        AppCompatDelegate.setDefaultNightMode(nightMode)
-                    }
-                }
                 LaunchedEffect(isDark, showStatusBar) {
                     browser.isDarkTheme = isDark
                     applySystemBars(isDark = isDark, showStatusBar = showStatusBar)
@@ -453,11 +454,54 @@ private fun SearchRoot(
                 Sidebar(browser = browser)
             }
 
+            val pageBackdrop = rememberLiquidBackdropState()
+            // Two-tier contrast blur:
+            // - Foreground glass chrome (URL pill, HoldMenu, AddressField, Sidebar) samples 18dp vibrancy blur.
+            // - The background webpage behind active overlays gets a lighter subtle blur (6dp) + gentle fade
+            //   (or 16dp airy vibrancy blur behind Link Peek) for crisp optical depth & contrast.
+            val peekBlurActive = browser.prefs.glass && browser.peek != null
+            val anyGlassSheetOpen = browser.siteSheetOpen ||
+                browser.styleEditorOpen ||
+                browser.historyOpen ||
+                browser.downloadsOpen ||
+                browser.bookmarksOpen ||
+                browser.settingsOpen
+            val subtleOverlayActive = browser.prefs.glass && !peekBlurActive &&
+                (browser.editing || browser.holding || (!isRoomy && browser.phoneSidebarOpen) || browser.whatsPlayingExpanded || anyGlassSheetOpen)
+            val backdropTargetDp = when {
+                peekBlurActive -> 16.dp
+                subtleOverlayActive -> 6.dp
+                else -> 0.dp
+            }
+            val backdropBlurDp by animateDpAsState(
+                targetValue = backdropTargetDp,
+                animationSpec = tween(190, easing = FastOutSlowInEasing),
+                label = "pageBackdropContrastBlur"
+            )
+            val backdropBlurPx = with(density) { backdropBlurDp.toPx() }
+
+            CompositionLocalProvider(LocalLiquidBackdrop provides pageBackdrop) {
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (!browser.editing && !browser.showingTabs) Modifier.imePadding() else Modifier)
+                        .graphicsLayer {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlurPx > 1f) {
+                                renderEffect = if (peekBlurActive) {
+                                    buildIos26VibrancyEffect(backdropBlurPx, palette.isDark).asComposeRenderEffect()
+                                } else {
+                                    buildSubtleBackdropEffect(backdropBlurPx).asComposeRenderEffect()
+                                }
+                            }
+                        }
+                        .liquidBackdropSource(
+                            state = pageBackdrop,
+                            isDark = palette.isDark,
+                            blurRadius = 18.dp,
+                            refreshKey = browser.backdropFrameTick,
+                            backdropColor = palette.ground
+                        )
                 ) {
                     // Optional Top Tabs (tablets) + Bookmarks Bar + What's Playing Bar
                     TopChromeStack(browser = browser)
@@ -557,6 +601,14 @@ private fun SearchRoot(
                     }
                 }
 
+                // Live scrolling progressive blur along the bottom edge (behind & below the URL pill trio)
+                if (activeTab != null && !browser.editing && !browser.showingTabs && !imeVisible && browser.fullscreenView == null) {
+                    BottomProgressiveBlur(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        height = if (browser.pillFolded) 78.dp else 106.dp
+                    )
+                }
+
                 // Bottom Floating Chrome: ZapBar, FindBar, or Signature PillBar
                 // Hidden while soft keyboard is open inside a webpage (prevents clipped bar under keyboard)
                 if (activeTab != null) {
@@ -595,7 +647,7 @@ private fun SearchRoot(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .navigationBarsPadding()
-                            .padding(end = 14.dp, bottom = 78.dp)
+                            .padding(end = 14.dp, bottom = 86.dp)
                     )
                 }
 
@@ -608,7 +660,7 @@ private fun SearchRoot(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.36f))
+                            .background(palette.ground.copy(alpha = if (palette.isDark) 0.28f else 0.16f))
                             .clickable { browser.phoneSidebarOpen = false }
                     )
                 }
@@ -701,7 +753,7 @@ private fun SearchRoot(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(end = 16.dp, bottom = if (browser.fullscreenView != null) 24.dp else 74.dp)
+                        .padding(end = 16.dp, bottom = if (browser.fullscreenView != null) 24.dp else 80.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -720,6 +772,60 @@ private fun SearchRoot(
                             modifier = Modifier.size(21.dp)
                         )
                     }
+                }
+
+                // Liquid Glass Bottom Sheets (live 18dp vibrancy blur inside LocalLiquidBackdrop!)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = browser.siteSheetOpen && activeTab != null,
+                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it / 3 }
+                ) {
+                    if (activeTab != null) {
+                        SiteSheet(browser = browser, tab = activeTab, onDismiss = { browser.siteSheetOpen = false })
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = browser.styleEditorOpen && activeTab != null,
+                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it / 3 }
+                ) {
+                    if (activeTab != null) {
+                        StyleEditorSheet(browser = browser, tab = activeTab, onDismiss = { browser.styleEditorOpen = false })
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = browser.historyOpen,
+                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it / 3 }
+                ) {
+                    HistorySheet(browser = browser, onDismiss = { browser.historyOpen = false })
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = browser.downloadsOpen,
+                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it / 3 }
+                ) {
+                    DownloadsSheet(browser = browser, onDismiss = { browser.downloadsOpen = false })
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = browser.bookmarksOpen,
+                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it / 3 }
+                ) {
+                    BookmarksSheet(browser = browser, onDismiss = { browser.bookmarksOpen = false })
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = browser.settingsOpen,
+                    enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { it / 3 }
+                ) {
+                    SettingsSheet(
+                        browser = browser,
+                        onExportJson = onExportJson,
+                        onImportFile = onImportFile,
+                        onPickWallImage = onPickWallImage,
+                        onDismiss = { browser.settingsOpen = false }
+                    )
                 }
 
                 // Toast pill at top
@@ -750,34 +856,10 @@ private fun SearchRoot(
                     }
                 }
             }
+            }
         }
     }
 
-    // Bottom Sheets: This Site, Site Style Editor, History, Downloads, Bookmarks, Settings
-    if (browser.siteSheetOpen && activeTab != null) {
-        SiteSheet(browser = browser, tab = activeTab, onDismiss = { browser.siteSheetOpen = false })
-    }
-    if (browser.styleEditorOpen && activeTab != null) {
-        StyleEditorSheet(browser = browser, tab = activeTab, onDismiss = { browser.styleEditorOpen = false })
-    }
-    if (browser.historyOpen) {
-        HistorySheet(browser = browser, onDismiss = { browser.historyOpen = false })
-    }
-    if (browser.downloadsOpen) {
-        DownloadsSheet(browser = browser, onDismiss = { browser.downloadsOpen = false })
-    }
-    if (browser.bookmarksOpen) {
-        BookmarksSheet(browser = browser, onDismiss = { browser.bookmarksOpen = false })
-    }
-    if (browser.settingsOpen) {
-        SettingsSheet(
-            browser = browser,
-            onExportJson = onExportJson,
-            onImportFile = onImportFile,
-            onPickWallImage = onPickWallImage,
-            onDismiss = { browser.settingsOpen = false }
-        )
-    }
     if (!browser.settingsOpen && !browser.siteSheetOpen) {
         DuskWarningPopup(
             visible = browser.duskWarningVisible,

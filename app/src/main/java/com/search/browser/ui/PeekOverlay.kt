@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,9 +46,9 @@ import com.search.browser.model.BrowserState
 import com.search.browser.model.PeekState
 
 /**
- * "Peek at a link — Open a link in a panel over the page."
- * Long-press any link (or open an external link with Peek enabled) to preview and interact with
- * the destination page in a floating glass panel right over the current tab, without leaving it.
+ * "Peek at a link" modeled on render-peek-light:
+ * Bright, airy vibrancy-blurred backdrop, clean [favicon] Title line above the live scrollable
+ * preview card, and compact left-aligned floating glass 4-row menu beneath it.
  */
 @Composable
 fun PeekOverlay(
@@ -64,38 +63,34 @@ fun PeekOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.44f))
+            .background(palette.ground.copy(alpha = if (palette.isDark) 0.44f else 0.56f))
             .clickable { browser.dropPeek() }
             .then(if (!browser.prefs.showStatusBar) Modifier.statusBarsPadding() else Modifier)
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 540.dp)
+                .widthIn(max = 500.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(0.86f)
-                .shadow(24.dp, RoundedCornerShape(24.dp))
-                .clip(RoundedCornerShape(24.dp))
-                .background(palette.ground)
-                .border(0.75.dp, palette.hairline, RoundedCornerShape(24.dp))
-                .clickable(enabled = false, onClick = {})
+                .clickable(enabled = false, onClick = {}),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Compact drag/peek header bar
+            // Clean [favicon] Title header line above the preview card (matching render-peek-light)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.ground)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clickable { browser.keepPeek(behind = false) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (tab.canGoBack) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(26.dp)
                             .clip(CircleShape)
-                            .background(palette.wash)
+                            .searchGlass(palette, CircleShape)
                             .clickable { wv.goBack() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -103,75 +98,36 @@ fun PeekOverlay(
                             SearchIcons.ChevronLeft,
                             contentDescription = "Back",
                             tint = palette.ink,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-
                 if (tab.loading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 1.6.dp,
                         color = palette.muted
                     )
                 } else {
-                    TabMark(icon = tab.icon, letter = tab.letter, size = 18.dp)
+                    TabMark(icon = tab.icon, letter = tab.letter, size = 16.dp)
                 }
-
-                Spacer(Modifier.width(9.dp))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { browser.keepPeek(behind = false) }
-                ) {
-                    Text(
-                        text = tab.title.ifBlank { host.ifBlank { "Peek" } },
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (host.isNotBlank()) {
-                        Text(
-                            text = host,
-                            fontSize = 11.sp,
-                            color = palette.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(6.dp))
-
-                // Expand to full tab
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = tab.title.ifBlank { host.ifBlank { "Peek" } },
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.ink)
-                        .clickable { browser.keepPeek(behind = false) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Open",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.ground
-                    )
-                }
-
-                Spacer(Modifier.width(6.dp))
-
-                // Dismiss panel
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
-                        .background(palette.wash)
+                        .searchGlass(palette, CircleShape)
                         .clickable { browser.dropPeek() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -179,32 +135,31 @@ fun PeekOverlay(
                         Icons.Rounded.Close,
                         contentDescription = "Close Peek",
                         tint = palette.ink,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
 
-            // Thin loading indicator
-            if (tab.loading) {
-                LinearProgressIndicator(
-                    progress = { tab.progress.coerceIn(0.05f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp),
-                    color = palette.ink,
-                    trackColor = palette.wash
-                )
-            } else {
-                Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(palette.hairline))
-            }
-
-            // Full interactive scrollable WebView
-            Box(
+            // Rounded live scrollable preview card
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .shadow(22.dp, RoundedCornerShape(24.dp), ambientColor = palette.ink.copy(alpha = 0.16f))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(palette.ground)
+                    .border(0.75.dp, palette.hairline, RoundedCornerShape(24.dp))
             ) {
+                if (tab.loading) {
+                    LinearProgressIndicator(
+                        progress = { tab.progress.coerceIn(0.06f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = palette.ink,
+                        trackColor = palette.wash
+                    )
+                }
                 AndroidView(
                     factory = { ctx ->
                         FrameLayout(ctx).apply {
@@ -235,44 +190,27 @@ fun PeekOverlay(
                 )
             }
 
-            Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(palette.hairline))
-
-            // Compact bottom quick-action strip
-            Row(
+            // Left-aligned floating Liquid Glass 4-row action card (matching render-peek-light)
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.ground)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .widthIn(min = 230.dp, max = 276.dp)
+                    .shadow(18.dp, RoundedCornerShape(20.dp), ambientColor = palette.ink.copy(alpha = 0.14f))
+                    .liquidGlass(palette, RoundedCornerShape(20.dp), strongTint = true)
             ) {
-                PeekPillAction(
-                    label = "New Tab",
-                    icon = Icons.Rounded.Add,
-                    modifier = Modifier.weight(1f)
-                ) {
+                PeekActionRow("Open in New Tab", Icons.Rounded.Add) {
                     browser.keepPeek(behind = false)
                 }
-                PeekPillAction(
-                    label = "Behind",
-                    icon = SearchIcons.Tabs,
-                    modifier = Modifier.weight(1f)
-                ) {
+                HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                PeekActionRow("Open Behind", SearchIcons.Tabs) {
                     browser.keepPeek(behind = true)
                 }
-                PeekPillAction(
-                    label = "Copy",
-                    icon = SearchIcons.Link,
-                    modifier = Modifier.weight(1f)
-                ) {
+                HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                PeekActionRow("Copy Link", SearchIcons.Link) {
                     browser.copyUrl(tab.address ?: peek.url)
                     browser.dropPeek()
                 }
-                PeekPillAction(
-                    label = "Share",
-                    icon = Icons.Rounded.Share,
-                    modifier = Modifier.weight(1f)
-                ) {
+                HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                PeekActionRow("Share…", Icons.Rounded.Share) {
                     val u = tab.address ?: peek.url
                     browser.dropPeek()
                     browser.shareUrl(u)
@@ -283,32 +221,21 @@ fun PeekOverlay(
 }
 
 @Composable
-private fun PeekPillAction(
-    label: String,
+private fun PeekActionRow(
+    title: String,
     icon: ImageVector,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val palette = LocalSearchPalette.current
     Row(
-        modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(palette.wash)
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp),
-        horizontalArrangement = Arrangement.Center,
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = palette.ink, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = palette.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(title, fontSize = 14.5.sp, color = palette.ink, modifier = Modifier.weight(1f))
+        Icon(icon, contentDescription = null, tint = palette.ink, modifier = Modifier.size(17.dp))
     }
 }

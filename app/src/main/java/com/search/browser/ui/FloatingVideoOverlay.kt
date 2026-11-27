@@ -5,6 +5,7 @@ import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,7 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,13 +54,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.search.browser.model.BrowserState
 import com.search.browser.model.Tab
 import com.search.browser.web.MediaTracker
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
  * In-app Floating Video PiP ("Leave the tab. The video follows — right inside Search.")
- * Stays strictly inside the browser (never pops outside onto the launcher), isolates the active
- * <video> full-bleed inside a crisp 16:9 draggable card, and provides -10s / Play-Pause / +10s,
- * Return to tab, and Close controls while you keep browsing other tabs.
+ * Stays strictly inside the browser (never pops outside onto the launcher), keeps playback
+ * running seamlessly across WebView reparenting, and provides crisp icon-based controls.
  */
 @Composable
 fun FloatingVideoOverlay(
@@ -70,10 +75,19 @@ fun FloatingVideoOverlay(
     var offsetY by remember { mutableFloatStateOf(0f) }
     var showControls by remember { mutableStateOf(true) }
 
-    // Ensure full-bleed video isolation and active playback whenever attached in-app
+    // Keep playback running cleanly after WebView reparenting (re-applies PiP CSS + play guard)
     LaunchedEffect(tab.id) {
+        tab.isPlayingMedia = true
+        tab.isPlayingVideo = true
         wv.onResume()
         wv.resumeTimers()
+        wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+        delay(220L)
+        wv.onResume()
+        wv.resumeTimers()
+        wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+        delay(480L)
+        wv.onResume()
         wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
     }
 
@@ -110,6 +124,11 @@ fun FloatingVideoOverlay(
                     wv.onResume()
                     wv.resumeTimers()
                     wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+                    wv.postDelayed({
+                        wv.onResume()
+                        wv.resumeTimers()
+                        wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+                    }, 180L)
                 }
             },
             update = { container ->
@@ -131,7 +150,7 @@ fun FloatingVideoOverlay(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Tap surface to show/hide controls cleanly
+        // Tap surface to toggle HUD cleanly
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -148,8 +167,8 @@ fun FloatingVideoOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.44f))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // Top bar: title + Return to tab + Close
@@ -185,21 +204,61 @@ fun FloatingVideoOverlay(
                     }
                 }
 
-                // Bottom playback bar: -10s / Play-Pause / +10s
+                // Bottom playback bar: -10s / Icon Play-Pause button / +10s
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MiniHudPill("-10s") { browser.seekFloatingVideo(-10) }
-                    Spacer(Modifier.width(8.dp))
-                    MiniHudPill(if (tab.isPlayingMedia) "Pause" else "Play") {
-                        browser.toggleFloatingVideoPlay()
+                    MiniHudPill("-10") { browser.seekFloatingVideo(-10) }
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                            .clickable { browser.toggleFloatingVideoPlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MiniPlayPauseGlyph(
+                            isPlaying = tab.isPlayingMedia,
+                            color = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    MiniHudPill("+10s") { browser.seekFloatingVideo(10) }
+                    Spacer(Modifier.width(10.dp))
+                    MiniHudPill("+10") { browser.seekFloatingVideo(10) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayPauseGlyph(
+    isPlaying: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        if (isPlaying) {
+            val barW = size.width * 0.28f
+            val barH = size.height * 0.78f
+            val top = (size.height - barH) / 2f
+            val gap = size.width * 0.16f
+            val left1 = (size.width - barW * 2 - gap) / 2f
+            val r = CornerRadius(barW / 2f, barW / 2f)
+            drawRoundRect(color = color, topLeft = Offset(left1, top), size = Size(barW, barH), cornerRadius = r)
+            drawRoundRect(color = color, topLeft = Offset(left1 + barW + gap, top), size = Size(barW, barH), cornerRadius = r)
+        } else {
+            val p = Path().apply {
+                moveTo(size.width * 0.24f, size.height * 0.14f)
+                lineTo(size.width * 0.86f, size.height * 0.50f)
+                lineTo(size.width * 0.24f, size.height * 0.86f)
+                close()
+            }
+            drawPath(path = p, color = color)
         }
     }
 }
@@ -209,7 +268,7 @@ private fun MiniHudPill(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.64f))
+            .background(Color.Black.copy(alpha = 0.62f))
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,18 +65,13 @@ fun SiteSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.ground,
-        contentColor = palette.ink
-    ) {
+    LiquidGlassSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
@@ -102,7 +95,7 @@ fun SiteSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(palette.wash)
+                    .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
             ) {
                 Row(
                     modifier = Modifier
@@ -237,7 +230,7 @@ fun SiteSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(palette.wash)
+                        .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
                 ) {
                     sitePrefs.veils.forEachIndexed { idx, veil ->
                         Row(
@@ -309,7 +302,7 @@ fun SiteSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(palette.wash)
+                    .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
             ) {
                 ChoiceRow(
                     title = "Camera",

@@ -413,11 +413,14 @@ class SearchWebView(
     fun captureSnapshot(): Bitmap? {
         if (width <= 0 || height <= 0) return null
         return try {
-            val scale = (240f / width).coerceAtMost(0.35f)
+            val scale = (540f / width).coerceAtMost(0.55f)
             val bw = (width * scale).toInt().coerceAtLeast(1)
             val bh = (height * scale).toInt().coerceAtLeast(1)
-            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
+            val bg = (background as? android.graphics.drawable.ColorDrawable)?.color
+                ?: android.graphics.Color.WHITE
+            canvas.drawColor(bg)
             canvas.scale(scale, scale)
             canvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
             draw(canvas)

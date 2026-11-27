@@ -272,6 +272,7 @@ fun SearchTheme(
     activeSpaceColourIndex: Int = 0,
     spaceColourEnabled: Boolean = true,
     faviconsAsLetters: Boolean = false,
+    glassEnabled: Boolean = true,
     content: @Composable (Boolean) -> Unit
 ) {
     val baseDark = when (look) {
@@ -346,7 +347,8 @@ fun SearchTheme(
 
     CompositionLocalProvider(
         LocalSearchPalette provides palette,
-        LocalFaviconsAsLetters provides faviconsAsLetters
+        LocalFaviconsAsLetters provides faviconsAsLetters,
+        LocalGlassEnabled provides glassEnabled
     ) {
         MaterialTheme(colorScheme = colorScheme) {
             content(effectiveDark)
@@ -355,14 +357,7 @@ fun SearchTheme(
 }
 
 fun Modifier.searchGlass(palette: SearchPalette, shape: Shape): Modifier =
-    this
-        .clip(shape)
-        .background(palette.glassFill, shape)
-        .border(
-            width = 0.85.dp,
-            color = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.hairline.copy(alpha = 0.9f),
-            shape = shape
-        )
+    liquidGlass(palette = palette, shape = shape, strongTint = false)
 
 /**
  * Small 4-second floating warning panel shown when Dusk ("Darken light pages") is enabled.

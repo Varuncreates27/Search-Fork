@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,17 +42,12 @@ fun BookmarksSheet(
     val palette = LocalSearchPalette.current
     val items = browser.bookmarks.items
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.ground,
-        contentColor = palette.ink
-    ) {
+    LiquidGlassSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp)
+                .padding(bottom = 18.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -90,7 +83,7 @@ fun BookmarksSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(palette.wash)
+                                .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
                                 .clickable {
                                     browser.navigateCurrent(mark.url)
                                     onDismiss()

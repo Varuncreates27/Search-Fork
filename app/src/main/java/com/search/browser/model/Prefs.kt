@@ -39,6 +39,17 @@ enum class TabSleep(val id: String, val title: String, val timeoutMs: Long?) {
     }
 }
 
+enum class TabViewMode(val id: String, val title: String) {
+    GRID("grid", "Grid"),
+    DECK("deck", "Deck"),
+    PAGE("page", "Page"),
+    LIST("list", "List");
+
+    companion object {
+        fun fromId(id: String?): TabViewMode = entries.firstOrNull { it.id == id } ?: GRID
+    }
+}
+
 /**
  * Port of Search-iOS Prefs.swift.
  */
@@ -58,9 +69,14 @@ class Prefs(context: Context) {
         private set
     var engineSuggestions by mutableStateOf(sp.getBoolean("search.suggest", true))
         private set
-    var tabCards by mutableStateOf(sp.getBoolean("tabs.cards", true))
-        private set
-    var tabDeck by mutableStateOf(sp.getBoolean("tabs.deck", false))
+    var tabViewMode by mutableStateOf(
+        sp.getString("tabs.view_mode", null)?.let { TabViewMode.fromId(it) }
+            ?: when {
+                !sp.getBoolean("tabs.cards", true) -> TabViewMode.LIST
+                sp.getBoolean("tabs.deck", false) -> TabViewMode.DECK
+                else -> TabViewMode.GRID
+            }
+    )
         private set
     var sidebar by mutableStateOf(sp.getBoolean("sidebar", true))
         private set
@@ -140,12 +156,9 @@ class Prefs(context: Context) {
         engineSuggestions = v; sp.edit().putBoolean("search.suggest", v).apply()
     }
 
-    fun updateTabCards(v: Boolean) {
-        tabCards = v; sp.edit().putBoolean("tabs.cards", v).apply()
-    }
-
-    fun updateTabDeck(v: Boolean) {
-        tabDeck = v; sp.edit().putBoolean("tabs.deck", v).apply()
+    fun updateTabViewMode(v: TabViewMode) {
+        tabViewMode = v
+        sp.edit().putString("tabs.view_mode", v.id).apply()
     }
 
     fun updateSidebar(v: Boolean) {

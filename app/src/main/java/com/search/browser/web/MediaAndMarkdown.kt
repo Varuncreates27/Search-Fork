@@ -117,6 +117,7 @@ object MediaTracker {
     val ENTER_PIP_VIEW_SCRIPT = """
         (function () {
           window.__searchInPip = true;
+          window.__searchPipUserPaused = false;
           if (!window.__searchPipVisPatched) {
             window.__searchPipVisPatched = true;
             try {
@@ -169,22 +170,32 @@ object MediaTracker {
             'margin: 0 !important; padding: 0 !important; transform: none !important; }';
           try { window.scrollTo(0, 0); } catch (_) {}
           var keepPlaying = function() {
-            if (!window.__searchInPip || !v || !v.isConnected) return;
+            if (!window.__searchInPip || window.__searchPipUserPaused || !v || !v.isConnected) return;
             if (v.paused && !v.ended) {
               var p = v.play();
               if (p && p.catch) p.catch(function(){});
             }
           };
+          if (!v.__searchPipPauseGuard) {
+            v.__searchPipPauseGuard = function() {
+              if (window.__searchInPip && !window.__searchPipUserPaused && !v.ended) {
+                setTimeout(keepPlaying, 50);
+              }
+            };
+            v.addEventListener('pause', v.__searchPipPauseGuard, true);
+          }
           keepPlaying();
           setTimeout(keepPlaying, 120);
           setTimeout(keepPlaying, 350);
           setTimeout(keepPlaying, 750);
+          setTimeout(keepPlaying, 1300);
         })();
     """.trimIndent()
 
     val EXIT_PIP_VIEW_SCRIPT = """
         (function () {
           window.__searchInPip = false;
+          window.__searchPipUserPaused = false;
           document.documentElement.classList.remove('__search-pip-on');
           var s = document.getElementById('__search-pip-style');
           if (s) s.remove();
@@ -192,6 +203,10 @@ object MediaTracker {
             e.removeAttribute('data-search-pip-anc');
           });
           document.querySelectorAll('video[data-search-pip-active]').forEach(function(e){
+            if (e.__searchPipPauseGuard) {
+              e.removeEventListener('pause', e.__searchPipPauseGuard, true);
+              delete e.__searchPipPauseGuard;
+            }
             e.removeAttribute('data-search-pip-active');
           });
         })();
@@ -214,10 +229,12 @@ object MediaTracker {
           var active = els.find(function(e){ return !e.paused; }) || els[0];
           if (!active) return false;
           if (active.paused) {
+            window.__searchPipUserPaused = false;
             var p = active.play();
             if (p && p.catch) p.catch(function(){});
             return true;
           } else {
+            window.__searchPipUserPaused = true;
             active.pause();
             return false;
           }

@@ -73,11 +73,11 @@ fun AddressFieldOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.ground.copy(alpha = if (palette.isDark) 0.56f else 0.68f))
+            .background(palette.ground.copy(alpha = if (palette.isDark) 0.34f else 0.36f))
             .clickable { browser.dismissEditing() }
             .imePadding()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
@@ -216,9 +216,20 @@ fun AddressFieldOverlay(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "Switch to tab",
+                                    text = "Switch",
                                     fontSize = 12.sp,
                                     color = palette.muted
+                                )
+                            } else {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "↖",
+                                    fontSize = 14.sp,
+                                    color = palette.muted.copy(alpha = 0.75f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { browser.onTypedChanged(offer.key) }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -226,15 +237,15 @@ fun AddressFieldOverlay(
                 }
             }
 
-            // The lifted address input capsule
+            // The lifted Liquid Glass address input capsule (ios-tour-v3)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .shadow(16.dp, RoundedCornerShape(26.dp))
-                    .searchGlass(palette, RoundedCornerShape(26.dp))
+                    .height(48.dp)
+                    .shadow(16.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.14f))
+                    .searchGlass(palette, RoundedCornerShape(50))
                     .clickable(enabled = false, onClick = {})
-                    .padding(start = 20.dp, end = 10.dp),
+                    .padding(start = 18.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(

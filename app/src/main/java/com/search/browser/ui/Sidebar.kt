@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,17 +71,57 @@ fun Sidebar(browser: BrowserState) {
         label = "sidebarWidth"
     )
 
-    Row(modifier = Modifier.width(targetWidth).fillMaxHeight()) {
+    val isFloatingOverlay = !browser.roomy
+    val sidebarShape = if (isFloatingOverlay) {
+        RoundedCornerShape(28.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
+    val activeTileBg = palette.ink.copy(alpha = if (palette.isDark) 0.14f else 0.09f)
+    val idleTileBg = palette.ink.copy(alpha = if (palette.isDark) 0.07f else 0.045f)
+    val spaceGlassWash = if (!browser.privateView && browser.prefs.spaceColourEnabled && activeSpaceObj.tint != null) {
+        activeSpaceObj.tint!!.copy(alpha = if (palette.isDark) 0.10f else 0.11f)
+    } else {
+        Color.Transparent
+    }
+
+    // Floating phone sidebar is inset ~2cm from both top and bottom for effortless one-handed reach
+    Box(
+        modifier = Modifier
+            .then(
+                if (isFloatingOverlay) {
+                    Modifier
+                        .fillMaxHeight()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(start = 10.dp, top = 62.dp, bottom = 76.dp)
+                } else {
+                    Modifier.fillMaxHeight()
+                }
+            )
+    ) {
+    Row(
+        modifier = Modifier
+            .width(targetWidth)
+            .fillMaxHeight()
+            .then(
+                if (isFloatingOverlay) {
+                    Modifier.shadow(22.dp, sidebarShape, ambientColor = palette.ink.copy(alpha = 0.20f))
+                } else {
+                    Modifier
+                }
+            )
+            .searchGlass(palette, sidebarShape)
+            .background(spaceGlassWash, sidebarShape)
+    ) {
         if (iconsOnly) {
             // Sleek Icons-only vertical rail (matching searchbrowser.app "Icons only")
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .background(palette.wash)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(vertical = 8.dp),
+                    .then(if (!isFloatingOverlay) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+                    .padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -117,10 +158,10 @@ fun Sidebar(browser: BrowserState) {
                                     .size(38.dp)
                                     .alpha(if (tab.isAsleep && !live) 0.45f else 1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (live) palette.ground else palette.pinLive)
+                                    .background(if (live) activeTileBg else idleTileBg)
                                     .border(
                                         if (live) 1.dp else 0.dp,
-                                        if (live) palette.ink.copy(alpha = 0.35f) else Color.Transparent,
+                                        if (live) palette.ink.copy(alpha = 0.25f) else Color.Transparent,
                                         RoundedCornerShape(10.dp)
                                     )
                                     .clickable { browser.select(tab) },
@@ -138,7 +179,7 @@ fun Sidebar(browser: BrowserState) {
                                 .size(38.dp)
                                 .alpha(if (tab.isAsleep && !live) 0.45f else 1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (live) palette.ground else Color.Transparent)
+                                .background(if (live) activeTileBg else Color.Transparent)
                                 .border(
                                     if (live) 1.dp else 0.dp,
                                     if (live) palette.hairline else Color.Transparent,
@@ -155,7 +196,7 @@ fun Sidebar(browser: BrowserState) {
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(palette.ground.copy(alpha = 0.6f))
+                            .background(idleTileBg)
                             .clickable { browser.newTab(isPrivate = browser.privateView, openField = true) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -198,9 +239,8 @@ fun Sidebar(browser: BrowserState) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .background(palette.wash)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .then(if (!isFloatingOverlay) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+                    .padding(vertical = if (isFloatingOverlay) 6.dp else 0.dp)
             ) {
                 // Header: Fold Sidebar + Icons-Only toggle + Private toggle
                 Row(
@@ -252,7 +292,7 @@ fun Sidebar(browser: BrowserState) {
                                             .height(48.dp)
                                             .alpha(if (tab.isAsleep && !live) 0.48f else 1f)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(if (live) palette.ground else palette.pinLive)
+                                            .background(if (live) activeTileBg else idleTileBg)
                                             .border(
                                                 if (live) 1.dp else 0.dp,
                                                 if (live) palette.hairline else Color.Transparent,
@@ -293,7 +333,7 @@ fun Sidebar(browser: BrowserState) {
                                 .height(42.dp)
                                 .alpha(if (asleep) 0.48f else 1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (live) palette.ground else Color.Transparent)
+                                .background(if (live) activeTileBg else Color.Transparent)
                                 .clickable { browser.select(tab) }
                                 .padding(start = 10.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -435,8 +475,11 @@ fun Sidebar(browser: BrowserState) {
                 }
             }
         }
-        // Hairline divider
-        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(palette.hairline))
+        // Subtle right hairline only when docked side-by-side on wide tablets
+        if (!isFloatingOverlay) {
+            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(palette.hairline))
+        }
+    }
     }
 }
 

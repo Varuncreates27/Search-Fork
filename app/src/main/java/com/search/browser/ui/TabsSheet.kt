@@ -1,5 +1,17 @@
 package com.search.browser.ui
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -7,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,19 +46,21 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,16 +71,23 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.search.browser.model.BrowserState
 import com.search.browser.model.PinFolder
 import com.search.browser.model.Space
 import com.search.browser.model.Tab
+import com.search.browser.model.TabViewMode
 
 /**
  * Unified Tabs Sheet porting both Search-iOS (Sheet.swift) and Search macOS:
@@ -97,158 +119,50 @@ fun TabsSheet(
     var expandedFolder by remember { mutableStateOf<PinFolder?>(null) }
     var creatingGroupForTab by remember { mutableStateOf<Tab?>(null) }
 
+    val tabsBackdrop = rememberLiquidBackdropState()
+    val density = LocalDensity.current
+    val bottomDockClearance = if (!browser.privateView && pinned.isNotEmpty()) 136.dp else 78.dp
+    val menuBackdropBlurDp by animateDpAsState(
+        targetValue = if (moreExpanded && browser.prefs.glass) 5.dp else 0.dp,
+        animationSpec = tween(170, easing = FastOutSlowInEasing),
+        label = "tabsMenuBackdropBlur"
+    )
+    val menuBackdropBlurPx = with(density) { menuBackdropBlurDp.toPx() }
+
+    BackHandler(enabled = moreExpanded) {
+        moreExpanded = false
+    }
+
+    CompositionLocalProvider(LocalLiquidBackdrop provides tabsBackdrop) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.ground)
-            .statusBarsPadding()
+            .then(if (!browser.prefs.showStatusBar) Modifier.statusBarsPadding() else Modifier)
             .navigationBarsPadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // iPhone Search-style Top Bar: [×] [Tabs | Private icon pill] [...]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .shadow(4.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.08f))
-                        .searchGlass(palette, CircleShape)
-                        .clickable { browser.showingTabs = false },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.ink, modifier = Modifier.size(18.dp))
-                }
-
-                Row(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .shadow(4.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.08f))
-                        .searchGlass(palette, RoundedCornerShape(50))
-                        .padding(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconSegmentChip(
-                        icon = SearchIcons.Tabs,
-                        description = "Tabs",
-                        selected = !browser.privateView
-                    ) { browser.privateView = false }
-                    IconSegmentChip(
-                        icon = SearchIcons.PrivateEye,
-                        description = "Private",
-                        selected = browser.privateView
-                    ) { browser.privateView = true }
-                }
-
-                Box {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .shadow(4.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.08f))
-                            .searchGlass(palette, CircleShape)
-                            .clickable { moreExpanded = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(SearchIcons.MoreDots, contentDescription = "More", tint = palette.ink, modifier = Modifier.size(18.dp))
-                    }
-                    DropdownMenu(
-                        expanded = moreExpanded,
-                        onDismissRequest = { moreExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Grid view") },
-                            leadingIcon = { Icon(SearchIcons.Grid, null) },
-                            onClick = {
-                                browser.prefs.updateTabCards(true)
-                                browser.prefs.updateTabDeck(false)
-                                moreExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Deck view") },
-                            leadingIcon = { Icon(SearchIcons.Deck, null) },
-                            onClick = {
-                                browser.prefs.updateTabCards(true)
-                                browser.prefs.updateTabDeck(true)
-                                moreExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("List view") },
-                            leadingIcon = { Icon(SearchIcons.ListLines, null) },
-                            onClick = {
-                                browser.prefs.updateTabCards(false)
-                                moreExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(if (browser.prefs.faviconsAsLetters) "Show website favicons" else "Favicons as letters")
-                            },
-                            onClick = {
-                                browser.prefs.updateFaviconsAsLetters(!browser.prefs.faviconsAsLetters)
-                                moreExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Sleep other tabs") },
-                            onClick = {
-                                browser.sleepOtherTabs()
-                                moreExpanded = false
-                            }
-                        )
-                        if (!browser.privateView) {
-                            DropdownMenuItem(
-                                text = { Text("New Space…") },
-                                leadingIcon = { Icon(Icons.Rounded.Add, null) },
-                                onClick = {
-                                    creatingSpace = true
-                                    moreExpanded = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("New Folder / Live RSS Feed…") },
-                                leadingIcon = { Icon(SearchIcons.Bookmark, null) },
-                                onClick = {
-                                    creatingFolder = true
-                                    moreExpanded = false
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("History") },
-                            leadingIcon = { Icon(SearchIcons.ListLines, null) },
-                            onClick = {
-                                browser.historyOpen = true
-                                moreExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Downloads") },
-                            leadingIcon = { Icon(SearchIcons.Download, null) },
-                            onClick = {
-                                browser.downloadsOpen = true
-                                moreExpanded = false
-                            }
-                        )
-                        if (loose.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Close all tabs", color = Color(0xFFD32F2F)) },
-                                onClick = {
-                                    browser.askingCloseAll = true
-                                    moreExpanded = false
-                                }
-                            )
-                        }
+        // Layer 1: Scrolling Spaces + Tab Cards backdrop source (opaque ground inside sourceLayer prevents any blur/shadow cutout artifacts)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && menuBackdropBlurPx > 1f) {
+                        renderEffect = buildSubtleBackdropEffect(menuBackdropBlurPx).asComposeRenderEffect()
                     }
                 }
-
-                Spacer(Modifier.weight(1f))
-            }
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .liquidBackdropSource(
+                    state = tabsBackdrop,
+                    isDark = palette.isDark,
+                    blurRadius = 18.dp,
+                    backdropColor = palette.ground
+                )
+                .background(palette.ground)
+        ) {
+            Spacer(Modifier.height(60.dp))
 
             // Spaces Bar + Space Colour Picker + Sleeping Tabs count (normal mode)
             if (!browser.privateView) {
@@ -479,9 +393,9 @@ fun TabsSheet(
                                 color = palette.muted
                             )
                         }
-                    } else if (!browser.prefs.tabCards) {
+                    } else if (browser.prefs.tabViewMode == TabViewMode.LIST) {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomDockClearance),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             items(visibleLoose, key = { it.id }) { tab ->
@@ -555,30 +469,167 @@ fun TabsSheet(
                                 }
                             }
                         }
-                    } else if (browser.prefs.tabDeck) {
+                    } else if (browser.prefs.tabViewMode == TabViewMode.PAGE) {
+                        // Page View (matching spot-three-phones.webp):
+                        // Full-height rounded phone pages, [favicon] Title… above the front page only,
+                        // generous shadow-safe internal padding + clip=false so rich shadows never clip while swiping!
                         val initialIdx = visibleLoose.indexOfFirst { it.id == browser.activeId }.coerceAtLeast(0)
                         val pagerState = rememberPagerState(initialPage = initialIdx) { visibleLoose.size }
                         HorizontalPager(
                             state = pagerState,
-                            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                            pageSpacing = 16.dp,
+                            contentPadding = PaddingValues(
+                                start = 30.dp,
+                                end = 30.dp,
+                                top = 0.dp,
+                                bottom = (bottomDockClearance - 18.dp).coerceAtLeast(0.dp)
+                            ),
+                            pageSpacing = (-18).dp,
+                            beyondViewportPageCount = 3,
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             val tab = visibleLoose[page]
-                            TabCard(
-                                tab = tab,
-                                live = tab.id == browser.activeId,
-                                groupLabel = spaceGroups.firstOrNull { it.id == tab.groupId }?.name,
-                                onSelect = { browser.select(tab) },
-                                onClose = { browser.close(tab) },
-                                onLongPress = { contextTab = tab },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            val absOff = kotlin.math.abs(pageOffset).coerceIn(0f, 3f)
+                            val isLeftStacked = pageOffset > 0f
+                            val scale = if (isLeftStacked) {
+                                (1f - (pageOffset.coerceAtMost(2.5f) * 0.055f)).coerceAtLeast(0.84f)
+                            } else {
+                                (1f - (absOff * 0.03f)).coerceAtLeast(0.92f)
+                            }
+                            val cardDimAlpha = if (isLeftStacked) {
+                                (pageOffset * 0.14f).coerceIn(0f, 0.30f)
+                            } else {
+                                (absOff * 0.08f).coerceIn(0f, 0.16f)
+                            }
+                            val pageZ = if (absOff < 0.5f) 10f - absOff else if (isLeftStacked) 5f - pageOffset else 4f - absOff
+                            // Only the front centered tab displays its title; tucked/back tabs hide theirs cleanly until brought forward
+                            val headerAlpha = (1f - (absOff * 2.2f)).coerceIn(0f, 1f)
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(pageZ)
+                                    .graphicsLayer {
+                                        clip = false
+                                        scaleX = scale
+                                        scaleY = scale
+                                        if (isLeftStacked) {
+                                            // Tuck previous pages cleanly behind the left edge of the active page
+                                            translationX = pageOffset.coerceAtMost(2.5f) * size.width * 0.72f
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // [favicon] Title… cleanly aligned right above the front page card only
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp)
+                                        .padding(horizontal = 4.dp)
+                                        .graphicsLayer { alpha = headerAlpha },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    TabMark(icon = tab.icon, letter = tab.letter, size = 16.dp)
+                                    Text(
+                                        text = tab.title.ifBlank { tab.short },
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                TabCard(
+                                    tab = tab,
+                                    live = tab.id == browser.activeId,
+                                    groupLabel = spaceGroups.firstOrNull { it.id == tab.groupId }?.name,
+                                    onSelect = { browser.select(tab) },
+                                    onClose = { browser.close(tab) },
+                                    onLongPress = { contextTab = tab },
+                                    showCaption = false,
+                                    cornerRadius = 26.dp,
+                                    dimAlpha = cardDimAlpha,
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
+                                )
+                            }
+                        }
+                    } else if (browser.prefs.tabViewMode == TabViewMode.DECK) {
+                        // Deck View: 3D tilted fanned card stack (shadow-safe internal padding, clip=false)
+                        val initialIdx = visibleLoose.indexOfFirst { it.id == browser.activeId }.coerceAtLeast(0)
+                        val pagerState = rememberPagerState(initialPage = initialIdx) { visibleLoose.size }
+                        HorizontalPager(
+                            state = pagerState,
+                            contentPadding = PaddingValues(
+                                start = 36.dp,
+                                end = 36.dp,
+                                top = 4.dp,
+                                bottom = (bottomDockClearance - 4.dp).coerceAtLeast(0.dp)
+                            ),
+                            pageSpacing = (-60).dp,
+                            beyondViewportPageCount = 3,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val tab = visibleLoose[page]
+                            val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            val absOff = kotlin.math.abs(pageOffset).coerceIn(0f, 2f)
+                            val scale = (1f - (absOff * 0.10f)).coerceAtLeast(0.80f)
+                            val cardDimAlpha = (absOff * 0.18f).coerceIn(0f, 0.34f)
+                            val headerAlpha = (1f - (absOff * 2.2f)).coerceIn(0f, 1f)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(10f - absOff)
+                                    .graphicsLayer {
+                                        clip = false
+                                        scaleX = scale
+                                        scaleY = scale
+                                        rotationZ = (-pageOffset * 4.5f).coerceIn(-9f, 9f)
+                                        translationY = absOff * 22f
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp)
+                                        .padding(horizontal = 6.dp)
+                                        .graphicsLayer { alpha = headerAlpha },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    TabMark(icon = tab.icon, letter = tab.letter, size = 16.dp)
+                                    Text(
+                                        text = tab.title.ifBlank { tab.short },
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                TabCard(
+                                    tab = tab,
+                                    live = tab.id == browser.activeId,
+                                    groupLabel = spaceGroups.firstOrNull { it.id == tab.groupId }?.name,
+                                    onSelect = { browser.select(tab) },
+                                    onClose = { browser.close(tab) },
+                                    onLongPress = { contextTab = tab },
+                                    showCaption = false,
+                                    cornerRadius = 24.dp,
+                                    dimAlpha = cardDimAlpha,
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
+                                )
+                            }
                         }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomDockClearance),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -596,94 +647,160 @@ fun TabsSheet(
                         }
                     }
                 }
+        }
+        }
 
-                // Pinned tiles down by your thumb (matching searchbrowser.app/ios!)
-                if (!browser.privateView && pinned.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        pinned.chunked(4).forEach { rowPins ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                rowPins.forEach { tab ->
-                                    val live = tab.id == browser.activeId
-                                    val unread = tab.unread
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (live) palette.ground else palette.wash)
-                                            .border(
-                                                width = if (live) 1.5.dp else 0.75.dp,
-                                                color = if (live) palette.ink else palette.hairline,
-                                                shape = RoundedCornerShape(14.dp)
+        // Layer 2: Floating Liquid Glass Top Controls: [×] [Tabs | Private] [...]
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .shadow(10.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.14f))
+                    .searchGlass(palette, CircleShape)
+                    .clickable { browser.showingTabs = false },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.ink, modifier = Modifier.size(18.dp))
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(40.dp)
+                    .shadow(10.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.14f))
+                    .searchGlass(palette, RoundedCornerShape(50))
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconSegmentChip(
+                    icon = SearchIcons.Tabs,
+                    description = "Tabs",
+                    selected = !browser.privateView
+                ) { browser.privateView = false }
+                IconSegmentChip(
+                    icon = SearchIcons.PrivateEye,
+                    description = "Private",
+                    selected = browser.privateView
+                ) { browser.privateView = true }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .shadow(10.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.14f))
+                    .searchGlass(palette, CircleShape)
+                    .clickable { moreExpanded = !moreExpanded },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(SearchIcons.MoreDots, contentDescription = "More", tint = palette.ink, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        // Progressive edge blur right behind the Tabs bottom dock (changes dynamically as cards scroll)
+        BottomProgressiveBlur(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            height = bottomDockClearance + 20.dp
+        )
+
+        // Layer 3: Floating Liquid Glass Bottom Dock (Pinned favorite tiles + [Bookmarks] [+ New tab] [Settings])
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        ) {
+            if (!browser.privateView && pinned.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    pinned.chunked(4).forEach { rowPins ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowPins.forEach { tab ->
+                                val live = tab.id == browser.activeId
+                                val unread = tab.unread
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .shadow(8.dp, RoundedCornerShape(14.dp), ambientColor = palette.ink.copy(alpha = 0.12f))
+                                        .searchGlass(palette, RoundedCornerShape(14.dp))
+                                        .then(
+                                            if (live) Modifier.border(1.5.dp, palette.ink, RoundedCornerShape(14.dp))
+                                            else Modifier
+                                        )
+                                        .combinedClickable(
+                                            onClick = { browser.select(tab) },
+                                            onLongClick = { contextTab = tab }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    TabMark(icon = tab.icon, letter = tab.letter, size = 22.dp)
+                                    if (unread != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color(0xFFD94040))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = unread,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
                                             )
-                                            .combinedClickable(
-                                                onClick = { browser.select(tab) },
-                                                onLongClick = { contextTab = tab }
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        TabMark(icon = tab.icon, letter = tab.letter, size = 22.dp)
-                                        if (unread != null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(Color(0xFFD94040))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                                            ) {
-                                                Text(
-                                                    text = unread,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
-                                            }
                                         }
                                     }
                                 }
-                                if (pinned.size < 3) {
-                                    repeat(3 - rowPins.size) { Spacer(Modifier.weight(1f)) }
-                                } else if (rowPins.size < 4 && pinned.size > 4) {
-                                    repeat(4 - rowPins.size) { Spacer(Modifier.weight(1f)) }
-                                }
+                            }
+                            if (pinned.size < 3) {
+                                repeat(3 - rowPins.size) { Spacer(Modifier.weight(1f)) }
+                            } else if (rowPins.size < 4 && pinned.size > 4) {
+                                repeat(4 - rowPins.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
                 }
+            }
 
-            // Bottom Morph Bar: [Bookmarks] [New tab / New private tab] [Settings]
+            // Bottom Liquid Glass Morph Bar (ios-tour-v3): [Bookmarks] [+ New tab] [Settings]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(Metrics.pill)
-                        .shadow(6.dp, CircleShape)
+                        .size(46.dp)
+                        .shadow(10.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.12f))
                         .searchGlass(palette, CircleShape)
                         .clickable { browser.bookmarksOpen = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(SearchIcons.Bookmark, contentDescription = "Bookmarks", tint = palette.ink)
+                    Icon(SearchIcons.Bookmark, contentDescription = "Bookmarks", tint = palette.ink, modifier = Modifier.size(19.dp))
                 }
 
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(Metrics.pill)
-                        .shadow(8.dp, RoundedCornerShape(50))
+                        .height(46.dp)
+                        .shadow(12.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.12f))
                         .searchGlass(palette, RoundedCornerShape(50))
                         .clickable { browser.newTab(isPrivate = browser.privateView, openField = true) },
                     horizontalArrangement = Arrangement.Center,
@@ -706,16 +823,155 @@ fun TabsSheet(
 
                 Box(
                     modifier = Modifier
-                        .size(Metrics.pill)
-                        .shadow(6.dp, CircleShape)
+                        .size(46.dp)
+                        .shadow(10.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.12f))
                         .searchGlass(palette, CircleShape)
                         .clickable { browser.settingsOpen = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = palette.ink)
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = palette.ink, modifier = Modifier.size(19.dp))
                 }
             }
         }
+
+        // Layer 4: Smooth Liquid Glass Options Popover (in-window inside LocalLiquidBackdrop for live 18dp vibrancy blur)
+        AnimatedVisibility(
+            visible = moreExpanded,
+            enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(110, easing = FastOutSlowInEasing)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.ground.copy(alpha = if (palette.isDark) 0.22f else 0.12f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { moreExpanded = false }
+            )
+        }
+        AnimatedVisibility(
+            visible = moreExpanded,
+            enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                scaleIn(
+                    animationSpec = spring(Spring.DampingRatioNoBouncy, 560f),
+                    initialScale = 0.90f,
+                    transformOrigin = TransformOrigin(0.90f, 0f)
+                ),
+            exit = fadeOut(tween(110, easing = FastOutSlowInEasing)) +
+                scaleOut(
+                    animationSpec = tween(110, easing = FastOutSlowInEasing),
+                    targetScale = 0.94f,
+                    transformOrigin = TransformOrigin(0.90f, 0f)
+                ),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(start = 16.dp, top = 58.dp, end = 16.dp, bottom = 24.dp)
+        ) {
+            val curMode = browser.prefs.tabViewMode
+            val menuShape = RoundedCornerShape(24.dp)
+            Column(
+                modifier = Modifier
+                    .width(264.dp)
+                    .heightIn(max = 540.dp)
+                    .shadow(
+                        elevation = 18.dp,
+                        shape = menuShape,
+                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.25f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.65f else 0.40f)
+                    )
+                    .searchGlass(palette, menuShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 6.dp)
+            ) {
+                TabsMenuRow(
+                    label = "Grid view",
+                    icon = SearchIcons.Grid,
+                    selected = curMode == TabViewMode.GRID
+                ) {
+                    browser.prefs.updateTabViewMode(TabViewMode.GRID)
+                    moreExpanded = false
+                }
+                TabsMenuRow(
+                    label = "Deck view",
+                    icon = SearchIcons.Deck,
+                    selected = curMode == TabViewMode.DECK
+                ) {
+                    browser.prefs.updateTabViewMode(TabViewMode.DECK)
+                    moreExpanded = false
+                }
+                TabsMenuRow(
+                    label = "Page view",
+                    icon = SearchIcons.Tabs,
+                    selected = curMode == TabViewMode.PAGE
+                ) {
+                    browser.prefs.updateTabViewMode(TabViewMode.PAGE)
+                    moreExpanded = false
+                }
+                TabsMenuRow(
+                    label = "List view",
+                    icon = SearchIcons.ListLines,
+                    selected = curMode == TabViewMode.LIST
+                ) {
+                    browser.prefs.updateTabViewMode(TabViewMode.LIST)
+                    moreExpanded = false
+                }
+
+                TabsMenuDivider(palette)
+
+                TabsMenuRow(
+                    label = if (browser.prefs.faviconsAsLetters) "Show website favicons" else "Favicons as letters"
+                ) {
+                    browser.prefs.updateFaviconsAsLetters(!browser.prefs.faviconsAsLetters)
+                    moreExpanded = false
+                }
+                TabsMenuRow(label = "Sleep other tabs") {
+                    browser.sleepOtherTabs()
+                    moreExpanded = false
+                }
+
+                if (!browser.privateView) {
+                    TabsMenuDivider(palette)
+                    TabsMenuRow(label = "New Space…", icon = Icons.Rounded.Add) {
+                        creatingSpace = true
+                        moreExpanded = false
+                    }
+                    TabsMenuRow(label = "New Folder / RSS…", icon = SearchIcons.Bookmark) {
+                        creatingFolder = true
+                        moreExpanded = false
+                    }
+                }
+
+                TabsMenuDivider(palette)
+
+                TabsMenuRow(label = "History", icon = SearchIcons.ListLines) {
+                    browser.historyOpen = true
+                    moreExpanded = false
+                }
+                TabsMenuRow(label = "Downloads", icon = SearchIcons.Download) {
+                    browser.downloadsOpen = true
+                    moreExpanded = false
+                }
+
+                if (loose.isNotEmpty()) {
+                    TabsMenuDivider(palette)
+                    TabsMenuRow(
+                        label = "Close all tabs",
+                        textColor = Color(0xFFD32F2F)
+                    ) {
+                        browser.askingCloseAll = true
+                        moreExpanded = false
+                    }
+                }
+            }
+        }
+    }
     }
 
     // Tab long-press actions dialog (includes Split View, Tab Groups, Move to Space!)
@@ -1058,6 +1314,63 @@ private fun IconSegmentChip(
     }
 }
 
+@Composable
+private fun TabsMenuDivider(palette: SearchPalette) {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        thickness = 0.5.dp,
+        color = palette.hairline.copy(alpha = 0.7f)
+    )
+}
+
+@Composable
+private fun TabsMenuRow(
+    label: String,
+    icon: ImageVector? = null,
+    selected: Boolean = false,
+    textColor: Color? = null,
+    onClick: () -> Unit
+) {
+    val palette = LocalSearchPalette.current
+    val resolvedColor = textColor ?: palette.ink
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 43.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = textColor ?: palette.muted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(
+            text = label,
+            fontSize = 14.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = resolvedColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Selected",
+                tint = palette.ink,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TabCard(
@@ -1067,13 +1380,17 @@ private fun TabCard(
     onSelect: () -> Unit,
     onClose: () -> Unit,
     onLongPress: () -> Unit,
+    showCaption: Boolean = true,
+    cornerRadius: androidx.compose.ui.unit.Dp = 22.dp,
+    dimAlpha: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSearchPalette.current
     val asleep = tab.isAsleep && !live
+    val cardShape = RoundedCornerShape(cornerRadius)
+    val effectiveDim = (dimAlpha + if (asleep) 0.28f else 0f).coerceIn(0f, 0.48f)
     Column(
         modifier = modifier
-            .alpha(if (asleep) 0.55f else 1f)
             .combinedClickable(
                 onClick = onSelect,
                 onLongClick = onLongPress
@@ -1084,18 +1401,19 @@ private fun TabCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.80f)
+                .then(if (showCaption) Modifier.aspectRatio(0.80f) else Modifier.weight(1f))
                 .shadow(
-                    elevation = if (live) 8.dp else 4.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    ambientColor = palette.ink.copy(alpha = 0.12f)
+                    elevation = if (live) 16.dp else 9.dp,
+                    shape = cardShape,
+                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.32f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.75f else 0.48f)
                 )
-                .clip(RoundedCornerShape(18.dp))
+                .clip(cardShape)
                 .background(palette.wash)
                 .border(
-                    width = if (live) 2.dp else 0.75.dp,
-                    color = if (live) palette.ink else palette.hairline,
-                    shape = RoundedCornerShape(18.dp)
+                    width = if (live && showCaption) 2.dp else 0.75.dp,
+                    color = if (live && showCaption) palette.ink else palette.hairline,
+                    shape = cardShape
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1109,13 +1427,25 @@ private fun TabCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Text(
-                    text = tab.short,
-                    fontSize = 13.sp,
-                    color = palette.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(12.dp)
+                // ios-tour-v3 clean centered icon / typographic monogram plinth for minimal cards
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.ground.copy(alpha = 0.85f))
+                        .border(0.5.dp, palette.hairline, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TabMark(icon = tab.icon, letter = tab.letter, size = 26.dp)
+                }
+            }
+
+            // Soft depth/asleep veil rendered INSIDE the rounded clip (avoids offscreen SaveLayer shadow corner clipping)
+            if (effectiveDim > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.ground.copy(alpha = effectiveDim))
                 )
             }
 
@@ -1153,24 +1483,26 @@ private fun TabCard(
             }
         }
 
-        // Clean 1-line caption BELOW the card: [favicon] Title…
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            TabMark(icon = tab.icon, letter = tab.letter, size = 15.dp)
-            Text(
-                text = (if (asleep) "☾ " else "") + tab.title.ifBlank { tab.short },
-                fontSize = 12.sp,
-                fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
-                color = palette.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+        if (showCaption) {
+            // Clean 1-line caption BELOW the card: [favicon] Title…
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TabMark(icon = tab.icon, letter = tab.letter, size = 15.dp)
+                Text(
+                    text = (if (asleep) "☾ " else "") + tab.title.ifBlank { tab.short },
+                    fontSize = 12.sp,
+                    fontWeight = if (live) FontWeight.SemiBold else FontWeight.Normal,
+                    color = palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

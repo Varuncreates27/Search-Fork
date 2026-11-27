@@ -40,8 +40,8 @@ if (!window.__searchSheet) window.__searchSheet = function (id, css) {
   if (!el) return;
   var frame = document.createElement('div');
   frame.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;' +
-    'border:3px solid #0a84ff;background:rgba(10,132,255,.10);border-radius:6px;' +
-    'box-shadow:0 0 0 1px rgba(255,255,255,.75)';
+    'border:2.5px solid #FFD60A;background:rgba(255,214,10,.22);border-radius:6px;' +
+    'box-shadow:0 0 0 1px rgba(255,255,255,.65)';
   document.documentElement.appendChild(frame);
   function place() {
     var r = el.getBoundingClientRect();
@@ -79,8 +79,8 @@ if (!window.__searchSheet) window.__searchSheet = function (id, css) {
     if (frame) return frame;
     frame = document.createElement('div');
     frame.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;' +
-      'border:2px solid #0a84ff;background:rgba(10,132,255,.12);border-radius:6px;' +
-      'box-shadow:0 0 0 1px rgba(255,255,255,.75);transition:all .12s ease-out;display:none';
+      'border:2.5px solid #FFD60A;background:rgba(255,214,10,.22);border-radius:6px;' +
+      'box-shadow:0 0 0 1px rgba(255,255,255,.65);transition:all .12s ease-out;display:none';
     document.documentElement.appendChild(frame);
     return frame;
   }

@@ -96,22 +96,22 @@ fun PillBar(
         label = "pillSideScale"
     )
     val sideSize by animateDpAsState(
-        targetValue = if (folded) 0.dp else Metrics.pill,
+        targetValue = if (folded) 0.dp else 46.dp,
         animationSpec = animSpecDp,
         label = "pillSideSize"
     )
     val sideGap by animateDpAsState(
-        targetValue = if (folded) 0.dp else 8.dp,
+        targetValue = if (folded) 0.dp else 10.dp,
         animationSpec = animSpecDp,
         label = "pillSideGap"
     )
     val pillHeight by animateDpAsState(
-        targetValue = if (folded) 32.dp else Metrics.pill,
+        targetValue = if (folded) 28.dp else 46.dp,
         animationSpec = animSpecDp,
         label = "pillHeight"
     )
     val textScale by animateFloatAsState(
-        targetValue = if (folded) 0.85f else 1f,
+        targetValue = if (folded) 0.80f else 1f,
         animationSpec = animSpecFloat,
         label = "pillTextScale"
     )
@@ -122,12 +122,12 @@ fun PillBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 18.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        val fullPillWidth = (maxWidth - Metrics.pill * 2 - 16.dp).coerceAtLeast(140.dp)
-        // Adaptive compact capsule width based on domain string length (always smooth & never clips)
-        val compactTargetWidth = (56.dp + (tab.short.length * 7.6f).dp).coerceIn(96.dp, minOf(228.dp, fullPillWidth))
+        val fullPillWidth = (maxWidth - 46.dp * 2 - 20.dp).coerceAtLeast(140.dp)
+        // Tight ios-tour-v3 domain-hugging compact micro-capsule width (clean domain text only)
+        val compactTargetWidth = (34.dp + (tab.short.length * 6.8f).dp).coerceIn(84.dp, minOf(196.dp, fullPillWidth))
         val pillWidth by animateDpAsState(
             targetValue = if (folded) compactTargetWidth else fullPillWidth,
             animationSpec = animSpecDp,
@@ -211,6 +211,7 @@ fun PillBar(
                                     }
                                 } else if (axis == 2 && rawDragY < -70f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    browser.active?.captureSnapshot(force = true)
                                     browser.showingTabs = true
                                 }
                                 rawDragX = 0f
@@ -274,15 +275,15 @@ fun PillBar(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
-                        if (!tab.isBlank) {
-                            if (tab.loading && !folded) {
+                        if (!tab.isBlank && !folded) {
+                            if (tab.loading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(13.dp),
                                     strokeWidth = 1.6.dp,
                                     color = palette.muted
                                 )
                                 Spacer(modifier = Modifier.width(7.dp))
-                            } else if (tab.icon != null || !folded) {
+                            } else {
                                 TabMark(icon = tab.icon, letter = tab.letter, size = 15.dp)
                                 Spacer(modifier = Modifier.width(6.dp))
                             }
@@ -341,6 +342,7 @@ fun PillBar(
                             enabled = !folded,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                browser.active?.captureSnapshot(force = true)
                                 browser.showingTabs = true
                             },
                             onLongClick = {

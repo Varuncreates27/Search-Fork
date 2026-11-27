@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,7 +32,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -102,18 +100,13 @@ fun SettingsSheet(
     var askingHistory by remember { mutableStateOf(false) }
     var askingSiteData by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.ground,
-        contentColor = palette.ink
-    ) {
+    LiquidGlassSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -640,7 +633,7 @@ private fun SettingsCategoryTile(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSearchPalette.current
-    val bg = if (selected) palette.ink else palette.wash
+    val bg = if (selected) palette.ink else palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f)
     val fg = if (selected) palette.ground else palette.ink
     val sub = if (selected) palette.ground.copy(alpha = 0.72f) else palette.muted
 
@@ -706,7 +699,7 @@ private fun SettingsGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(palette.wash)
+                .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
         ) {
             content()
         }
