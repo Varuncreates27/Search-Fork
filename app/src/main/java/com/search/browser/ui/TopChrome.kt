@@ -51,15 +51,16 @@ fun TopChromeStack(browser: BrowserState) {
     val isPriv = browser.active?.isPrivate == true
     val showTopTabStrip = browser.prefs.topTabs && browser.roomy
     val showBookmarksBar = browser.prefs.bookmarksBar && browser.bookmarks.items.isNotEmpty() && !isPriv
-    val playing: Tab? = browser.whatsPlayingTab
-    val hasAnyTopChrome = showTopTabStrip || showBookmarksBar || playing != null
+    val playingTabs = browser.whatsPlayingTabs
+    val primaryPlaying: Tab? = playingTabs.firstOrNull()
+    val hasAnyTopChrome = showTopTabStrip || showBookmarksBar || primaryPlaying != null
     if (!hasAnyTopChrome) return
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.ground.copy(alpha = if (browser.prefs.glass) 0.90f else 1f))
-            .statusBarsPadding()
+            .then(if (!browser.prefs.showStatusBar) Modifier.statusBarsPadding() else Modifier)
             .displayCutoutPadding()
     ) {
         // 1) Optional Top Tab Strip on tablets/wide screens
@@ -178,63 +179,80 @@ fun TopChromeStack(browser: BrowserState) {
             Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(palette.hairline))
         }
 
-        // 3) What's Playing bar (Player.swift)
-        if (playing != null) {
+        // 3) What's Playing bar ("Sound in other tabs, in one place")
+        if (primaryPlaying != null) {
+            val host = Address.host(primaryPlaying.address ?: "")
+            val spaceName = browser.spaceNameFor(primaryPlaying)
+            val subtitle = if (primaryPlaying.isPlayingMedia) {
+                buildString {
+                    if (host.isNotBlank()) append("$host · ")
+                    append("Space \"$spaceName\"")
+                }
+            } else {
+                "Paused"
+            }
+            val extraCount = playingTabs.size - 1
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
-                    .background(palette.wash)
-                    .clickable { browser.select(playing) }
-                    .padding(horizontal = 12.dp),
+                    .background(palette.ground)
+                    .clickable { browser.whatsPlayingExpanded = !browser.whatsPlayingExpanded }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("♪", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.ink)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = playing.title.ifBlank { playing.short },
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (playing.isPlayingVideo) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(palette.ground)
-                            .clickable { browser.floatVideoTab(playing) }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text("Float", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                MediaArtworkThumb(tab = primaryPlaying, size = 32.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = primaryPlaying.title.ifBlank { primaryPlaying.short },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (extraCount > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(palette.wash)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "+$extraCount",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.muted
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(6.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.ground)
-                        .clickable { browser.toggleWhatsPlaying(playing) }
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
                     Text(
-                        text = if (playing.isPlayingMedia) "Pause" else "Play",
+                        text = subtitle,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.ink
+                        color = palette.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
-                        .clickable { browser.dismissWhatsPlaying(playing) },
+                        .background(palette.wash)
+                        .clickable { browser.toggleWhatsPlaying(primaryPlaying) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = palette.muted, modifier = Modifier.size(14.dp))
+                    if (primaryPlaying.isPlayingMedia) {
+                        LiveEqualizerBars(color = palette.ink, modifier = Modifier.size(16.dp))
+                    } else {
+                        OutlinedPlayTriangle(color = palette.muted, modifier = Modifier.size(14.dp))
+                    }
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(palette.hairline))

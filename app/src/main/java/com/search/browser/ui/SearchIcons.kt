@@ -213,4 +213,29 @@ object SearchIcons {
             lineTo(17.5f, 17f); lineTo(12f, 17f); close()
         }
     }
+
+    val Magnifier: ImageVector by lazy {
+        strokeIcon("Magnifier") {
+            moveTo(10.5f, 4.5f)
+            arcTo(6f, 6f, 0f, true, true, 10.49f, 4.5f)
+            close()
+            moveTo(15f, 15f); lineTo(19.5f, 19.5f)
+        }
+    }
+
+    val Sun: ImageVector by lazy {
+        strokeIcon("Sun") {
+            moveTo(12f, 8.2f)
+            arcTo(3.8f, 3.8f, 0f, true, true, 11.99f, 8.2f)
+            close()
+            moveTo(12f, 3f); lineTo(12f, 5.2f)
+            moveTo(12f, 18.8f); lineTo(12f, 21f)
+            moveTo(3f, 12f); lineTo(5.2f, 12f)
+            moveTo(18.8f, 12f); lineTo(21f, 12f)
+            moveTo(5.6f, 5.6f); lineTo(7.2f, 7.2f)
+            moveTo(16.8f, 16.8f); lineTo(18.4f, 18.4f)
+            moveTo(18.4f, 5.6f); lineTo(16.8f, 7.2f)
+            moveTo(7.2f, 16.8f); lineTo(5.6f, 18.4f)
+        }
+    }
 }

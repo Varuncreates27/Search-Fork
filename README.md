@@ -54,7 +54,10 @@ A page edge to edge, the address in one Liquid Glass pill at the bottom, built-i
 | :--- | :--- |
 | **Ads and trackers blocked** | Network-level third-party ad/tracker blocking, cosmetic ad hiding, dual-script YouTube ad & Shorts skipper, Reddit promoted-post hiding, cross-site cookie blocking, HTTPS-first upgrades, and automatic tracking-parameter stripping when copying or sharing links. Toggle off per site in one tap. |
 | **Spaces, Pins & Layouts** | Organize tabs across color-themed Spaces, Pinned tabs, Pin Folders, Live RSS/Atom Folders, Collapsible Tab Groups, Split View, and 3 tab views (Card Grid, Swipeable Deck, Compact List), plus a foldable full or icons-only Sidebar. |
-| **Smart Video PiP** | A compact circular PiP pill appears **only** while a video is playing — tap it to launch Android System Picture-in-Picture with `-10s`, Play/Pause, and `+10s` controls, plus an in-app floating video player and What's Playing bar. |
+| **Smart In-App Video PiP** | A compact circular PiP pill appears **only** while a video is playing — tap it (or switch tabs) to open a clean, draggable in-app 16:9 floating player with `-10s`, Play/Pause, and `+10s` controls while keeping you inside the browser. |
+| **What's Playing** | Sound in other tabs, in one place — compact media strip with live equalizer bars that expands into a floating card listing every playing & paused tab across all Spaces with thumbnails, play/pause, and tap-to-jump. |
+| **Peek at a Link** | Long-press any link (text, image, or card link) to preview and interact with the destination page in a floating glass panel right over the current page without leaving your tab. |
+| **Updates Itself** | Built-in GitHub Releases self-updater checks `Varuncreates27/Search-Fork` for newer versions, displays the changelog, streams the signed APK with progress, and installs seamlessly in place using a permanent signing key. |
 | **Made to look like yours** | Built-in procedural paintings & solid colors that theme the entire app UI, custom gallery wallpapers, Space-per-color tinting, Monochrome AMOLED mode, Favicons as letters, Glass translucency, Dusk dark-page styling, and per-site Custom CSS styles. |
 | **Bring things over** | Import bookmarks and spaces from **Chrome, Arc, Brave, Edge, or Firefox** (`.html` or `.json`), and export a full local JSON backup anytime. |
 | **Nothing collected** | No account, no analytics, no telemetry, no crash reports. Everything stays on your phone. |
@@ -121,11 +124,14 @@ Search for Android is written in **100% Kotlin** using **Jetpack Compose (Materi
 
 ```text
 app/src/main/java/com/search/browser/
-├── MainActivity.kt               # Edge-to-edge Activity, DayNight sync, System PiP RemoteActions,
+├── MainActivity.kt               # Edge-to-edge Activity, status bar inset & theme sync,
 │                                 # file pickers (wallpaper / import / export), and root Compose tree
 │
+├── updater/                      # Built-in GitHub Releases self-updater
+│   └── AppUpdater.kt             # Checks /releases/latest, semver check, streaming APK download, FileProvider installer
+│
 ├── model/                        # Reactive state, persistence, and browser logic
-│   ├── BrowserState.kt           # Central reactive state holder (tabs, spaces, navigation, PiP, sheets)
+│   ├── BrowserState.kt           # Central reactive state holder (tabs, spaces, navigation, in-app PiP, updater, sheets)
 │   ├── Tab.kt                    # Tab model, WebView lifecycle, sleep/wake snapshots, media state
 │   ├── Space.kt                  # Spaces, custom Space colors, Pin Folders, Live RSS Folders, Tab Groups
 │   ├── Prefs.kt                  # SharedPreferences-backed reactive settings & defaults
@@ -142,26 +148,27 @@ app/src/main/java/com/search/browser/
 │
 ├── web/                          # Android WebView customization & injected scripts
 │   ├── SearchWebView.kt          # Custom WebView: scroll delta reporting, ephemeral Private isolation,
-│   │                             # Shield request interception, Autofill, fullscreen video, link peek
+│   │                             # Shield request interception, Autofill, fullscreen video, reliable link peek
 │   ├── Shield.kt                 # Third-party ad/tracker domain blocklist & cosmetic CSS rules
 │   ├── YouTubeAds.kt             # Document-start YouTube ad/Shorts blocking & auto-skipper scripts
 │   ├── Reader.kt                 # Article extraction & serif Reading Mode HTML renderer
-│   ├── MediaAndMarkdown.kt       # Video/audio playback observer, PiP keep-alive, Markdown twin fetcher
+│   ├── MediaAndMarkdown.kt       # Video/audio playback observer, full-bleed PiP isolation, Markdown twin fetcher
 │   ├── SiteStyles.kt             # Dusk dark-page shader & user per-site custom CSS engine
 │   └── Zap.kt                    # Interactive Element Zapper picker & persistent CSS selector veils
 │
 └── ui/                           # Jetpack Compose UI layer (Liquid Glass design system & screens)
     ├── Design.kt                 # Dynamic palette engine (Light/Dark, Wallpapers, Space tint, Monochrome AMOLED)
     ├── SearchIcons.kt            # Custom minimal vector icon set
-    ├── PillBar.kt                # Floating Liquid Glass bottom pill bar (scroll-folding, gestures)
+    ├── PillBar.kt                # Floating Liquid Glass bottom pill bar (bidirectional smooth folding)
     ├── AddressField.kt           # Address/search overlay with live suggestions, open tabs & commands
     ├── StartPage.kt              # New Tab / Start page with Pins, Often Visited & wallpaper backdrop
     ├── HomeWallCanvas.kt         # Procedural Canvas paintings & custom wallpaper renderer
     ├── TabsSheet.kt              # Spaces switcher, Card Grid / Deck / List views, Pin Folders & Groups
     ├── Sidebar.kt                # Foldable full & icons-only vertical sidebar
-    ├── TopChrome.kt              # Tablet top tab strip, bookmarks bar & What's Playing bar
+    ├── TopChrome.kt              # Tablet top tab strip, bookmarks bar & What's Playing trigger strip
+    ├── WhatsPlayingCard.kt       # Floating "What's playing" multi-tab media panel with live equalizer bars
     ├── HoldMenu.kt               # Pill long-press action sheet & quick tools
-    ├── SettingsSheet.kt          # Categorized Settings (General, Appearance, Tabs & Layout, Privacy, Data, About)
+    ├── SettingsSheet.kt          # Compact 2-column expandable Settings (General, Appearance, Tabs, Privacy, Data, About)
     ├── SiteSheet.kt              # Per-site controls (Shield, Dusk, zoom, veils, site CSS)
     ├── StyleEditorSheet.kt       # Per-domain custom CSS editor
     ├── BookmarksSheet.kt         # Bookmarks manager
@@ -169,8 +176,9 @@ app/src/main/java/com/search/browser/
     ├── DownloadsSheet.kt         # In-app downloads manager
     ├── FindBar.kt                # In-page text search bar
     ├── ZapBar.kt                 # Element Zapper active controls
-    ├── PeekOverlay.kt            # Link Peek / Little Links floating preview sheet
-    ├── FloatingVideoOverlay.kt   # Draggable in-app floating video player
+    ├── PeekOverlay.kt            # Interactive Link Peek floating glass panel over the page
+    ├── FloatingVideoOverlay.kt   # Draggable in-app 16:9 floating video player
+    ├── UpdateDialog.kt           # In-app GitHub Release update dialog with changelog & live progress bar
     └── WelcomeScreen.kt          # 6-page interactive first-run tutorial with Skip pill
 ```
 
@@ -186,7 +194,7 @@ app/src/main/java/com/search/browser/
 | **Minimum Android** | Android 8.0 Oreo (`minSdk = 26`) |
 | **Target / Compile SDK** | Android 15 (`targetSdk = 35`) |
 | **Supported ABIs** | Universal (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) |
-| **Permissions** | `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` |
+| **Permissions** | `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `REQUEST_INSTALL_PACKAGES` |
 | **License** | MIT |
 
 ---

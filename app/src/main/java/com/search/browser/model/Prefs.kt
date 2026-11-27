@@ -106,6 +106,12 @@ class Prefs(context: Context) {
         private set
     var floatingVideo by mutableStateOf(sp.getBoolean("media.floating_video", true))
         private set
+    var autoCheckUpdates by mutableStateOf(sp.getBoolean("updates.auto_check", true))
+        private set
+    var lastUpdateCheckMs by mutableStateOf(sp.getLong("updates.last_check_ms", 0L))
+        private set
+    var skippedUpdateTag by mutableStateOf(sp.getString("updates.skipped_tag", null))
+        private set
 
     val searchTemplate: String
         get() = engine.template(customEngine)
@@ -232,5 +238,17 @@ class Prefs(context: Context) {
 
     fun updateFloatingVideo(v: Boolean) {
         floatingVideo = v; sp.edit().putBoolean("media.floating_video", v).apply()
+    }
+
+    fun updateAutoCheckUpdates(v: Boolean) {
+        autoCheckUpdates = v; sp.edit().putBoolean("updates.auto_check", v).apply()
+    }
+
+    fun updateLastUpdateCheckMs(v: Long) {
+        lastUpdateCheckMs = v; sp.edit().putLong("updates.last_check_ms", v).apply()
+    }
+
+    fun updateSkippedUpdateTag(v: String?) {
+        skippedUpdateTag = v; sp.edit().putString("updates.skipped_tag", v).apply()
     }
 }

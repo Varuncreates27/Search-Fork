@@ -21,6 +21,15 @@ android {
         }
     }
 
+    signingConfigs {
+        create("searchRelease") {
+            storeFile = file("signing/search-release.jks")
+            storePassword = System.getenv("SEARCH_STORE_PASS") ?: "searchbrowser2026"
+            keyAlias = System.getenv("SEARCH_KEY_ALIAS") ?: "search-browser"
+            keyPassword = System.getenv("SEARCH_KEY_PASS") ?: "searchbrowser2026"
+        }
+    }
+
     buildTypes {
         release {
             isDebuggable = false
@@ -30,18 +39,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("searchRelease")
         }
         create("fastRelease") {
             initWith(getByName("release"))
             isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("searchRelease")
             matchingFallbacks += listOf("release", "debug")
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("searchRelease")
         }
     }
 

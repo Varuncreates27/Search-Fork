@@ -143,17 +143,31 @@ object MediaTracker {
             || vids.find(function(e){ return e.videoWidth > 0 && e.videoHeight > 0; });
           if (!v) return;
           v.setAttribute('data-search-pip-active', '1');
+          var anc = v.parentElement;
+          while (anc && anc !== document.documentElement) {
+            anc.setAttribute('data-search-pip-anc', '1');
+            anc = anc.parentElement;
+          }
+          document.documentElement.classList.add('__search-pip-on');
           var s = document.getElementById('__search-pip-style');
           if (!s) {
             s = document.createElement('style');
             s.id = '__search-pip-style';
             (document.head || document.documentElement).appendChild(s);
           }
-          s.textContent = 'html, body { overflow: hidden !important; background: #000 !important; }' +
-            'video[data-search-pip-active="1"] { position: fixed !important; inset: 0 !important; ' +
-            'width: 100vw !important; height: 100vh !important; max-width: 100vw !important; ' +
-            'max-height: 100vh !important; object-fit: contain !important; background: #000 !important; ' +
-            'z-index: 2147483647 !important; margin: 0 !important; transform: none !important; }';
+          s.textContent =
+            'html.__search-pip-on, html.__search-pip-on body { overflow: hidden !important; background: #000 !important; margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important; }' +
+            'html.__search-pip-on body * { visibility: hidden !important; }' +
+            'html.__search-pip-on [data-search-pip-anc="1"] { position: static !important; transform: none !important; filter: none !important; ' +
+            'backdrop-filter: none !important; perspective: none !important; will-change: auto !important; isolation: auto !important; ' +
+            'overflow: visible !important; contain: none !important; clip: auto !important; clip-path: none !important; opacity: 1 !important; }' +
+            'html.__search-pip-on video[data-search-pip-active="1"] { visibility: visible !important; display: block !important; opacity: 1 !important; ' +
+            'position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; inset: 0 !important; ' +
+            'width: 100vw !important; height: 100vh !important; min-width: 100vw !important; min-height: 100vh !important; ' +
+            'max-width: 100vw !important; max-height: 100vh !important; ' +
+            'object-fit: contain !important; background: #000 !important; z-index: 2147483647 !important; ' +
+            'margin: 0 !important; padding: 0 !important; transform: none !important; }';
+          try { window.scrollTo(0, 0); } catch (_) {}
           var keepPlaying = function() {
             if (!window.__searchInPip || !v || !v.isConnected) return;
             if (v.paused && !v.ended) {
@@ -171,8 +185,12 @@ object MediaTracker {
     val EXIT_PIP_VIEW_SCRIPT = """
         (function () {
           window.__searchInPip = false;
+          document.documentElement.classList.remove('__search-pip-on');
           var s = document.getElementById('__search-pip-style');
           if (s) s.remove();
+          document.querySelectorAll('[data-search-pip-anc]').forEach(function(e){
+            e.removeAttribute('data-search-pip-anc');
+          });
           document.querySelectorAll('video[data-search-pip-active]').forEach(function(e){
             e.removeAttribute('data-search-pip-active');
           });

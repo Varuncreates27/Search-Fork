@@ -104,19 +104,41 @@ class SearchWebView(
 
         setOnLongClickListener {
             val hit = hitTestResult
-            val targetUrl = when (hit.type) {
-                HitTestResult.SRC_ANCHOR_TYPE,
-                HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> hit.extra
-                else -> null
+            when (hit.type) {
+                HitTestResult.SRC_ANCHOR_TYPE -> {
+                    val targetUrl = hit.extra
+                    if (!targetUrl.isNullOrBlank() &&
+                        (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))
+                    ) {
+                        callbacks.onLinkPeek(targetUrl)
+                        return@setOnLongClickListener true
+                    }
+                }
+                HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    // For image links, hit.extra is the image src — requestFocusNodeHref gets the actual <a href>
+                    val hrefHandler = Handler(Looper.getMainLooper()) { m ->
+                        val href = m.data?.getString("url")
+                        if (!href.isNullOrBlank() &&
+                            (href.startsWith("http://") || href.startsWith("https://"))
+                        ) {
+                            callbacks.onLinkPeek(href)
+                        }
+                        true
+                    }
+                    requestFocusNodeHref(android.os.Message.obtain(hrefHandler))
+                    return@setOnLongClickListener true
+                }
             }
-            if (!targetUrl.isNullOrBlank() &&
-                (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))
-            ) {
-                callbacks.onLinkPeek(targetUrl)
-                true
-            } else {
-                false
+            // Fallback for modern SPAs / nested link cards (Google Search, Reddit, Wikipedia, YouTube)
+            evaluateJavascript(
+                "(function(){var l=window.__searchLastHref;if(l&&Date.now()-l.t<2000)return l.u;return '';})()"
+            ) { raw ->
+                val url = raw?.trim()?.removeSurrounding("\"")?.replace("\\/", "/") ?: ""
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    mainHandler.post { callbacks.onLinkPeek(url) }
+                }
             }
+            false
         }
 
         setFindListener { activeMatchOrdinal, numberOfMatches, isDoneCounting ->
@@ -276,6 +298,7 @@ class SearchWebView(
                 if (!url.isNullOrBlank()) {
                     currentPageHost = Address.rawHost(url)
                     injectCosmeticAndVeils(url)
+                    evaluateJavascript(LINK_TOUCH_TRACKER_SCRIPT, null)
                     callbacks.onPageFinished(url, title ?: "")
                 }
             }
@@ -407,5 +430,13 @@ class SearchWebView(
     companion object {
         private const val DESKTOP_UA =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        private const val LINK_TOUCH_TRACKER_SCRIPT =
+            "(function(){if(window.__searchLinkHook)return;window.__searchLinkHook=true;" +
+            "var rec=function(e){var el=e.target;if(el&&el.closest){var a=el.closest('a[href]');" +
+            "if(a&&a.href&&/^https?:\\/\\//i.test(a.href)){window.__searchLastHref={u:a.href,t:Date.now()};return;}}" +
+            "window.__searchLastHref=null;};" +
+            "document.addEventListener('touchstart',rec,{passive:true,capture:true});" +
+            "document.addEventListener('pointerdown',rec,{passive:true,capture:true});})();"
     }
 }

@@ -1,21 +1,12 @@
 package com.search.browser
 
-import android.app.PendingIntent
-import android.app.PictureInPictureParams
-import android.app.RemoteAction
-import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.drawable.Icon as AndroidIcon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.util.Rational
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ValueCallback
@@ -70,10 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
@@ -86,7 +74,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import com.search.browser.model.Address
 import com.search.browser.model.BrowserState
 import com.search.browser.model.HomeWall
@@ -112,10 +99,11 @@ import com.search.browser.ui.StartPage
 import com.search.browser.ui.StyleEditorSheet
 import com.search.browser.ui.TabsSheet
 import com.search.browser.ui.TopChromeStack
+import com.search.browser.ui.UpdateDialog
 import com.search.browser.ui.WelcomeScreen
+import com.search.browser.ui.WhatsPlayingOverlay
 import com.search.browser.ui.ZapBar
 import com.search.browser.ui.searchGlass
-import com.search.browser.web.MediaTracker
 import java.io.File
 import java.io.FileOutputStream
 
@@ -123,38 +111,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var browser: BrowserState
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
-    private var inSystemPipMode by mutableStateOf(false)
-    private var pipPlaying by mutableStateOf(true)
-
-    private val pipActionReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (!::browser.isInitialized) return
-            val wv = browser.active?.webView ?: browser.floatingVideoTab?.webView ?: return
-            when (intent?.action) {
-                ACTION_PIP_REWIND -> {
-                    wv.evaluateJavascript(MediaTracker.seekScript(-10), null)
-                }
-                ACTION_PIP_FORWARD -> {
-                    wv.evaluateJavascript(MediaTracker.seekScript(10), null)
-                }
-                ACTION_PIP_TOGGLE -> {
-                    wv.evaluateJavascript(MediaTracker.TOGGLE_PLAY_SCRIPT) { res ->
-                        val nowPlaying = res?.trim() == "true"
-                        pipPlaying = nowPlaying
-                        browser.active?.isPlayingMedia = nowPlaying
-                        browser.active?.isPlayingVideo = nowPlaying
-                        updateSystemPipParams(autoEnter = nowPlaying && browser.prefs.floatingVideo)
-                    }
-                }
-            }
-        }
-    }
-
-    companion object {
-        private const val ACTION_PIP_REWIND = "com.search.browser.PIP_REWIND"
-        private const val ACTION_PIP_TOGGLE = "com.search.browser.PIP_TOGGLE"
-        private const val ACTION_PIP_FORWARD = "com.search.browser.PIP_FORWARD"
-    }
 
     private val filePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -260,16 +216,6 @@ class MainActivity : AppCompatActivity() {
         enableHighestRefreshRate()
 
         browser = BrowserState(applicationContext)
-        ContextCompat.registerReceiver(
-            this,
-            pipActionReceiver,
-            IntentFilter().apply {
-                addAction(ACTION_PIP_REWIND)
-                addAction(ACTION_PIP_TOGGLE)
-                addAction(ACTION_PIP_FORWARD)
-            },
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
         browser.fileChooserLauncher = { callback, params ->
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = callback
@@ -320,14 +266,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Keep Android 12+ auto-PiP params & PiP RemoteAction controls synced with live video playback
-                val hasActiveVideo = browser.prefs.floatingVideo && (
-                    (browser.active?.isBlank == false && browser.active?.isPlayingVideo == true) ||
-                        browser.floatingVideoTab?.isPlayingVideo == true
-                    )
-                LaunchedEffect(hasActiveVideo, browser.active?.isPlayingMedia) {
-                    pipPlaying = browser.active?.isPlayingMedia == true || hasActiveVideo
-                    updateSystemPipParams(autoEnter = hasActiveVideo)
+                // Silent GitHub Releases self-update check on launch
+                LaunchedEffect(Unit) {
+                    delay(2_500L)
+                    browser.checkForUpdates(manual = false)
                 }
 
                 // Keep a site awake (Sleep.swift)
@@ -342,143 +284,11 @@ class MainActivity : AppCompatActivity() {
 
                 SearchRoot(
                     browser = browser,
-                    inSystemPip = inSystemPipMode,
-                    onRequestSystemPip = { enterVideoPipIfPossible() },
                     onExportJson = { exportJsonLauncher.launch("Search-Backup.json") },
                     onImportFile = { importFileLauncher.launch(arrayOf("text/html", "application/json", "*/*")) },
                     onPickWallImage = { pickWallImageLauncher.launch(arrayOf("image/*")) }
                 )
             }
-        }
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (::browser.isInitialized && browser.prefs.floatingVideo) {
-            val hasVideo = (browser.active?.isBlank == false && browser.active?.isPlayingVideo == true) ||
-                browser.floatingVideoTab?.isPlayingVideo == true
-            if (hasVideo) {
-                enterVideoPipIfPossible()
-            }
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // Keep the video WebView alive and running when entering / inside System PiP
-        if (::browser.isInitialized && (inSystemPipMode || isInPictureInPictureMode)) {
-            browser.active?.webView?.apply {
-                onResume()
-                resumeTimers()
-            }
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        inSystemPipMode = isInPictureInPictureMode
-        if (::browser.isInitialized) {
-            if (isInPictureInPictureMode) {
-                pipPlaying = true
-                browser.active?.webView?.apply {
-                    onResume()
-                    resumeTimers()
-                    evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
-                }
-                updateSystemPipParams(autoEnter = browser.prefs.floatingVideo)
-            } else {
-                browser.tabs.forEach { t ->
-                    t.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
-                }
-            }
-        }
-    }
-
-    private fun buildPipRemoteActions(): List<RemoteAction> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val rewIntent = PendingIntent.getBroadcast(
-            this, 101, Intent(ACTION_PIP_REWIND).setPackage(packageName), flags
-        )
-        val toggleIntent = PendingIntent.getBroadcast(
-            this, 102, Intent(ACTION_PIP_TOGGLE).setPackage(packageName), flags
-        )
-        val ffIntent = PendingIntent.getBroadcast(
-            this, 103, Intent(ACTION_PIP_FORWARD).setPackage(packageName), flags
-        )
-        return listOf(
-            RemoteAction(
-                AndroidIcon.createWithResource(this, android.R.drawable.ic_media_rew),
-                "Back 10s",
-                "Rewind 10 seconds",
-                rewIntent
-            ),
-            RemoteAction(
-                AndroidIcon.createWithResource(
-                    this,
-                    if (pipPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-                ),
-                if (pipPlaying) "Pause" else "Play",
-                if (pipPlaying) "Pause video" else "Play video",
-                toggleIntent
-            ),
-            RemoteAction(
-                AndroidIcon.createWithResource(this, android.R.drawable.ic_media_ff),
-                "Forward 10s",
-                "Forward 10 seconds",
-                ffIntent
-            )
-        )
-    }
-
-    private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams {
-        val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .setActions(buildPipRemoteActions())
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(autoEnter)
-            builder.setSeamlessResizeEnabled(true)
-        }
-        return builder.build()
-    }
-
-    private fun updateSystemPipParams(autoEnter: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                setPictureInPictureParams(buildPipParams(autoEnter))
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    private fun enterVideoPipIfPossible() {
-        val target = browser.floatingVideoTab ?: browser.active
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            if (target != null) browser.floatVideoTab(target)
-            return
-        }
-        try {
-            // If video is currently in the in-app floating card, bring that tab to front for system PiP
-            browser.floatingVideoTab?.let { ft ->
-                browser.floatingVideoTabId = null
-                browser.select(ft)
-            }
-            pipPlaying = true
-            target?.webView?.apply {
-                onResume()
-                resumeTimers()
-                evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
-            }
-            val entered = enterPictureInPictureMode(buildPipParams(autoEnter = true))
-            if (!entered && target != null) {
-                target.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
-                browser.floatVideoTab(target)
-            }
-        } catch (_: Exception) {
-            if (target != null) browser.floatVideoTab(target)
         }
     }
 
@@ -515,7 +325,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        browser.onAppBackgrounded(inPip = inSystemPipMode || isInPictureInPictureMode)
+        browser.onAppBackgrounded(inPip = false)
     }
 
     @Suppress("DEPRECATION")
@@ -527,10 +337,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        try {
-            unregisterReceiver(pipActionReceiver)
-        } catch (_: Exception) {
-        }
         if (::browser.isInitialized) {
             browser.onDestroy()
         }
@@ -586,8 +392,6 @@ class MainActivity : AppCompatActivity() {
 @Composable
 private fun SearchRoot(
     browser: BrowserState,
-    inSystemPip: Boolean,
-    onRequestSystemPip: () -> Unit,
     onExportJson: () -> Unit,
     onImportFile: () -> Unit,
     onPickWallImage: () -> Unit
@@ -597,11 +401,17 @@ private fun SearchRoot(
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val activeTab = browser.active
     val secondaryTab = browser.splitTab
+    val reserveStatusBar = browser.prefs.showStatusBar && browser.fullscreenView == null
 
     BackHandler(enabled = true) {
         when {
             browser.fullscreenView != null -> { /* handled by WebChromeClient */ }
-            browser.peek != null -> browser.dropPeek()
+            browser.whatsPlayingExpanded -> browser.whatsPlayingExpanded = false
+            browser.peek != null -> {
+                val peekWv = browser.peek?.tab?.webView
+                if (peekWv != null && peekWv.canGoBack()) peekWv.goBack()
+                else browser.dropPeek()
+            }
             browser.zapping != null -> browser.stopZap()
             browser.finding -> browser.closeFind()
             browser.holding -> browser.holding = false
@@ -627,15 +437,16 @@ private fun SearchRoot(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.ground)
+            .then(if (reserveStatusBar) Modifier.statusBarsPadding() else Modifier)
     ) {
         val isRoomy = maxWidth >= 700.dp && maxHeight >= 500.dp
         val isWideSplit = maxWidth >= 600.dp
         LaunchedEffect(isRoomy) { browser.roomy = isRoomy }
 
         Row(modifier = Modifier.fillMaxSize()) {
-            // Wide-screen foldable sidebar (hidden during system PiP)
+            // Wide-screen foldable sidebar
             androidx.compose.animation.AnimatedVisibility(
-                visible = !inSystemPip && isRoomy && browser.prefs.sidebar,
+                visible = isRoomy && browser.prefs.sidebar,
                 enter = slideInHorizontally { -it },
                 exit = slideOutHorizontally { -it }
             ) {
@@ -648,10 +459,8 @@ private fun SearchRoot(
                         .fillMaxSize()
                         .then(if (!browser.editing && !browser.showingTabs) Modifier.imePadding() else Modifier)
                 ) {
-                    // Optional Top Tabs (tablets) + Bookmarks Bar + What's Playing + Coding Agent Banner
-                    if (!inSystemPip) {
-                        TopChromeStack(browser = browser)
-                    }
+                    // Optional Top Tabs (tablets) + Bookmarks Bar + What's Playing Bar
+                    TopChromeStack(browser = browser)
 
                     // Main page container (Single or Split View) — full edge-to-edge
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -749,8 +558,8 @@ private fun SearchRoot(
                 }
 
                 // Bottom Floating Chrome: ZapBar, FindBar, or Signature PillBar
-                // Hidden during System PiP and while soft keyboard is open inside a webpage (prevents clipped bar under keyboard)
-                if (!inSystemPip && activeTab != null) {
+                // Hidden while soft keyboard is open inside a webpage (prevents clipped bar under keyboard)
+                if (activeTab != null) {
                     val zap = browser.zapping
                     when {
                         zap != null -> {
@@ -777,16 +586,16 @@ private fun SearchRoot(
                     }
                 }
 
-                // In-app Floating Video Mini-Player ("Leave the tab. The video follows.")
+                // In-app Floating Video PiP ("Leave the tab. The video stays right inside Search.")
                 val floatTab = browser.floatingVideoTab
-                if (!inSystemPip && floatTab != null && floatTab.id != activeTab?.id && floatTab.webView != null) {
+                if (floatTab != null && floatTab.id != activeTab?.id && floatTab.webView != null) {
                     FloatingVideoOverlay(
                         browser = browser,
                         tab = floatTab,
-                        onRequestSystemPip = onRequestSystemPip,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 14.dp, bottom = 88.dp)
+                            .navigationBarsPadding()
+                            .padding(end = 14.dp, bottom = 78.dp)
                     )
                 }
 
@@ -844,6 +653,9 @@ private fun SearchRoot(
                     TabsSheet(browser = browser)
                 }
 
+                // What's Playing floating panel ("Sound in other tabs, in one place")
+                WhatsPlayingOverlay(browser = browser)
+
                 // Link Peek / Little Window Live Preview Card
                 browser.peek?.let { peekState ->
                     PeekOverlay(browser = browser, peek = peekState)
@@ -869,9 +681,8 @@ private fun SearchRoot(
                     )
                 }
 
-                // Circular Video PiP Pill Button — ONLY shown while a real video is actively playing (toggleable in Settings)
+                // Circular In-App Video PiP Pill Button — ONLY shown while a real video is actively playing (toggleable in Settings)
                 val showVideoPipPill = browser.prefs.floatingVideo &&
-                    !inSystemPip &&
                     !browser.editing &&
                     !browser.showingTabs &&
                     !browser.holding &&
@@ -897,12 +708,14 @@ private fun SearchRoot(
                             .size(46.dp)
                             .shadow(8.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.14f))
                             .searchGlass(palette, CircleShape)
-                            .clickable { onRequestSystemPip() },
+                            .clickable {
+                                activeTab?.let { browser.floatVideoTab(it) }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = SearchIcons.Pip,
-                            contentDescription = "Picture-in-Picture",
+                            contentDescription = "In-app Picture-in-Picture",
                             tint = palette.ink,
                             modifier = Modifier.size(21.dp)
                         )
@@ -916,7 +729,7 @@ private fun SearchRoot(
                     exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .statusBarsPadding()
+                        .then(if (!reserveStatusBar) Modifier.statusBarsPadding() else Modifier)
                         .padding(top = 12.dp)
                 ) {
                     browser.toast?.let { msg ->
@@ -971,6 +784,8 @@ private fun SearchRoot(
             onDismiss = { browser.dismissDuskWarning() }
         )
     }
+
+    UpdateDialog(browser = browser)
 }
 
 @Composable
@@ -985,6 +800,19 @@ private fun TabPane(browser: BrowserState, tab: Tab) {
                     FrameLayout(ctx).apply {
                         (wv.parent as? ViewGroup)?.removeView(wv)
                         addView(
+                            wv,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                },
+                update = { container ->
+                    if (wv.parent !== container) {
+                        (wv.parent as? ViewGroup)?.removeView(wv)
+                        container.removeAllViews()
+                        container.addView(
                             wv,
                             FrameLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,18 +48,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.search.browser.model.BrowserState
 import com.search.browser.model.Tab
+import com.search.browser.web.MediaTracker
 import kotlin.math.roundToInt
 
 /**
- * Port of Search's "Floating video — Leave the tab. The video follows."
- * Draggable 16:9 rounded in-app mini-player hosting the live WebView with
- * Skip -10s, Play/Pause, Skip +10s, Return to tab, and Close controls.
+ * In-app Floating Video PiP ("Leave the tab. The video follows — right inside Search.")
+ * Stays strictly inside the browser (never pops outside onto the launcher), isolates the active
+ * <video> full-bleed inside a crisp 16:9 draggable card, and provides -10s / Play-Pause / +10s,
+ * Return to tab, and Close controls while you keep browsing other tabs.
  */
 @Composable
 fun FloatingVideoOverlay(
     browser: BrowserState,
     tab: Tab,
-    onRequestSystemPip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSearchPalette.current
@@ -68,11 +70,18 @@ fun FloatingVideoOverlay(
     var offsetY by remember { mutableFloatStateOf(0f) }
     var showControls by remember { mutableStateOf(true) }
 
+    // Ensure full-bleed video isolation and active playback whenever attached in-app
+    LaunchedEffect(tab.id) {
+        wv.onResume()
+        wv.resumeTimers()
+        wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+    }
+
     Box(
         modifier = modifier
             .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .width(236.dp)
-            .height(148.dp)
+            .width(248.dp)
+            .height(140.dp)
             .shadow(18.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .background(Color.Black)
@@ -80,15 +89,16 @@ fun FloatingVideoOverlay(
             .pointerInput(tab.id) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    offsetX += dragAmount.x
-                    offsetY += dragAmount.y
+                    offsetX = (offsetX + dragAmount.x).coerceIn(-680f, 40f)
+                    offsetY = (offsetY + dragAmount.y).coerceIn(-1200f, 40f)
                 }
             }
     ) {
-        // Live video WebView
+        // Live full-bleed video WebView
         AndroidView(
             factory = { ctx ->
                 FrameLayout(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
                     (wv.parent as? ViewGroup)?.removeView(wv)
                     addView(
                         wv,
@@ -97,12 +107,31 @@ fun FloatingVideoOverlay(
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     )
+                    wv.onResume()
+                    wv.resumeTimers()
+                    wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+                }
+            },
+            update = { container ->
+                if (wv.parent !== container) {
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    container.removeAllViews()
+                    container.addView(
+                        wv,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    wv.onResume()
+                    wv.resumeTimers()
+                    wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
                 }
             },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Tap surface to toggle controls cleanly
+        // Tap surface to show/hide controls cleanly
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -119,15 +148,15 @@ fun FloatingVideoOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.42f))
+                    .background(Color.Black.copy(alpha = 0.44f))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top bar: tab host + Return to tab + System PiP + Close
+                // Top bar: title + Return to tab + Close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = tab.title.ifBlank { tab.short },
@@ -139,12 +168,11 @@ fun FloatingVideoOverlay(
                         modifier = Modifier.weight(1f)
                     )
                     MiniHudPill("↗") { browser.returnToFloatingVideo() }
-                    MiniHudPill("PiP") { onRequestSystemPip() }
                     Box(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
+                            .background(Color.Black.copy(alpha = 0.62f))
                             .clickable { browser.closeFloatingVideo() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -181,9 +209,9 @@ private fun MiniHudPill(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.64f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

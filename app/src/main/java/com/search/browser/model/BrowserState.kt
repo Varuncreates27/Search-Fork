@@ -21,6 +21,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.search.browser.BuildConfig
+import com.search.browser.updater.AppUpdater
+import com.search.browser.updater.ReleaseUpdate
+import com.search.browser.updater.UpdateState
 import com.search.browser.web.CleanLink
 import com.search.browser.web.MarkdownReader
 import com.search.browser.web.MediaTracker
@@ -109,12 +113,33 @@ class BrowserState(
                 splitTab?.let { !it.isPrivate && sites.prefs(it.address).keepAwake == true } == true
         }
 
-    /** What's playing (Player.swift): newest out-of-sight tab currently playing or paused by player. */
-    val whatsPlayingTab: Tab?
+    /** What's playing ("Sound in other tabs, in one place"): all out-of-sight tabs playing or paused by player. */
+    val whatsPlayingTabs: List<Tab>
         get() {
             val visible = setOfNotNull(activeId, splitTabId, floatingVideoTabId)
-            return tabs.lastOrNull { it.id !in visible && (it.isPlayingMedia || it.mediaPausedByPlayer) }
+            return tabs
+                .filter { it.id !in visible && (it.isPlayingMedia || it.mediaPausedByPlayer) }
+                .sortedWith(
+                    compareByDescending<Tab> { it.isPlayingMedia }
+                        .thenByDescending { it.lastUsedMs }
+                )
         }
+
+    val whatsPlayingTab: Tab?
+        get() = whatsPlayingTabs.firstOrNull()
+
+    fun spaceNameFor(tab: Tab): String =
+        if (tab.isPrivate) "Private"
+        else spaces.firstOrNull { it.id == tab.spaceId }?.name ?: "Home"
+
+    var whatsPlayingExpanded by mutableStateOf(false)
+
+    /** In-app GitHub Releases self-updater state. */
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+        private set
+    var updateDialogVisible by mutableStateOf(false)
+        private set
+    private var updateJob: Job? = null
 
     /** Count of currently sleeping tabs ("Sleeping tabs"). */
     val asleepTabCount: Int
@@ -464,16 +489,27 @@ class BrowserState(
     // --- Floating Video (In-app PiP when leaving a video tab) ---
 
     private fun maybeFloatLeavingTab(leaving: Tab?, incomingTabId: String?) {
-        if (!prefs.floatingVideo) return
         if (leaving == null || leaving.id == incomingTabId) return
+        if ((leaving.isPlayingMedia || leaving.isPlayingVideo) && leaving.webView != null && leaving.snapshot == null) {
+            leaving.webView?.captureSnapshot()?.let { leaving.snapshot = it }
+        }
+        if (!prefs.floatingVideo) return
         if (leaving.isPlayingVideo && leaving.webView != null) {
             floatingVideoTabId = leaving.id
+            leaving.webView?.apply {
+                onResume()
+                resumeTimers()
+                evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+            }
         }
     }
 
     fun floatVideoTab(tab: Tab) {
-        if (tab.webView == null) return
+        val wv = tab.webView ?: return
         floatingVideoTabId = tab.id
+        wv.onResume()
+        wv.resumeTimers()
+        wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
         // If floating the active tab, switch to another tab (or blank tab) so user can browse while watching
         if (tab.id == activeId) {
             val other = tabs.firstOrNull {
@@ -483,7 +519,9 @@ class BrowserState(
                 activeId = other.id
                 if (!other.isBlank) ensureWebView(other)
             } else {
-                newTab(isPrivate = tab.isPrivate, openField = false)
+                val fresh = Tab(isPrivate = tab.isPrivate, initialSpaceId = activeSpaceId)
+                tabs.add(fresh)
+                activeId = fresh.id
             }
         }
         syncWebViewPauseStates()
@@ -492,6 +530,7 @@ class BrowserState(
     fun closeFloatingVideo() {
         val tab = floatingVideoTab
         floatingVideoTabId = null
+        tab?.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
         tab?.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
         tab?.isPlayingVideo = false
         tab?.isPlayingMedia = false
@@ -501,6 +540,7 @@ class BrowserState(
     fun returnToFloatingVideo() {
         val tab = floatingVideoTab ?: return
         floatingVideoTabId = null
+        tab.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
         select(tab)
     }
 
@@ -552,12 +592,20 @@ class BrowserState(
         if (inSpace.isNotEmpty()) {
             val pick = inSpace.maxByOrNull { it.lastUsedMs } ?: inSpace.first()
             maybeFloatLeavingTab(leaving, pick.id)
-            if (floatingVideoTabId == pick.id) floatingVideoTabId = null
+            if (floatingVideoTabId == pick.id) {
+                floatingVideoTabId = null
+                pick.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
+            }
             activeId = pick.id
             if (!pick.isBlank) ensureWebView(pick)
         } else {
-            newTab(isPrivate = false, openField = false)
+            // Stay in the current view (e.g. TabsSheet) when switching to or creating an empty Space
+            val fresh = Tab(isPrivate = false, initialSpaceId = space.id)
+            tabs.add(fresh)
+            maybeFloatLeavingTab(leaving, fresh.id)
+            activeId = fresh.id
         }
+        syncWebViewPauseStates()
         scheduleSessionSave()
     }
 
@@ -808,6 +856,7 @@ class BrowserState(
         }
         if (floatingVideoTabId == tab.id) {
             floatingVideoTabId = null
+            tab.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
         }
         if (tab.id == splitTabId) {
             swapSplitPanes()
@@ -1338,6 +1387,87 @@ class BrowserState(
         }
         tab.isPlayingMedia = false
         tab.mediaPausedByPlayer = false
+        if (whatsPlayingTabs.isEmpty()) whatsPlayingExpanded = false
+    }
+
+    // --- GitHub Releases Self-Updater ---
+
+    fun checkForUpdates(manual: Boolean = false) {
+        if (!manual) {
+            if (!prefs.autoCheckUpdates) return
+            val sixHours = 6L * 60L * 60L * 1000L
+            if (System.currentTimeMillis() - prefs.lastUpdateCheckMs < sixHours) return
+        }
+        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+
+        updateState = UpdateState.Checking
+        updateJob?.cancel()
+        updateJob = scope.launch {
+            val result = AppUpdater.fetchLatestRelease()
+            prefs.updateLastUpdateCheckMs(System.currentTimeMillis())
+            result.fold(
+                onSuccess = { release ->
+                    if (release == null) {
+                        updateState = UpdateState.UpToDate
+                        if (manual) say("You're up to date (v${BuildConfig.VERSION_NAME})")
+                    } else if (!manual && prefs.skippedUpdateTag == release.tagName) {
+                        updateState = UpdateState.Available(release)
+                    } else {
+                        updateState = UpdateState.Available(release)
+                        updateDialogVisible = true
+                    }
+                },
+                onFailure = { err ->
+                    updateState = UpdateState.Error(err.message ?: "Update check failed")
+                    if (manual) say("Couldn't check GitHub for updates")
+                }
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate(update: ReleaseUpdate) {
+        if (updateState is UpdateState.Downloading) return
+        updateState = UpdateState.Downloading(update, 0f, 0L, update.apkSizeBytes)
+        updateDialogVisible = true
+        updateJob?.cancel()
+        updateJob = scope.launch {
+            val res = AppUpdater.downloadApk(appContext, update) { progress, dl, total ->
+                scope.launch {
+                    updateState = UpdateState.Downloading(update, progress, dl, total)
+                }
+            }
+            res.fold(
+                onSuccess = { apkFile ->
+                    updateState = UpdateState.ReadyToInstall(update, apkFile)
+                    val launched = AppUpdater.launchInstaller(appContext, apkFile)
+                    if (!launched) {
+                        say("Allow Search to install updates, then tap Install")
+                    }
+                },
+                onFailure = { err ->
+                    updateState = UpdateState.Available(update)
+                    say(err.message ?: "Download failed")
+                }
+            )
+        }
+    }
+
+    fun installReadyUpdate() {
+        val ready = updateState as? UpdateState.ReadyToInstall ?: return
+        val launched = AppUpdater.launchInstaller(appContext, ready.apkFile)
+        if (!launched) {
+            say("Allow Search to install updates, then tap Install")
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        updateDialogVisible = false
+    }
+
+    fun skipUpdate(tagName: String) {
+        prefs.updateSkippedUpdateTag(tagName)
+        updateDialogVisible = false
+        say("Skipped $tagName")
     }
 
     // --- Privacy ---

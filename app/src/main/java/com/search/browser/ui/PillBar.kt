@@ -1,22 +1,17 @@
 package com.search.browser.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,8 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,14 +49,10 @@ import com.search.browser.model.Tab
 import kotlin.math.abs
 
 /**
- * Port of Search-iOS Pill.swift:
+ * Port of Search-iOS Pill.swift with unified, symmetrical smooth animations:
  * - Unfolded: [Back]  [Address Pill]  [Tabs]
- * - Folded while scrolling: compact, adaptive-width capsule hugging the current domain
- *   (e.g. "google.com" takes compact space, longer domains size proportionally) with zero text distortion.
- * - Tap Pill: open AddressField (or unfold if folded)
- * - Long-press Pill: HoldMenu
- * - Drag Pill sideways: walk tabs (past last -> New tab)
- * - Swipe Pill up: open TabsSheet
+ * - Folded while scrolling: compact domain-hugging capsule
+ * - Smooth continuous interpolation in BOTH directions (Expanded <-> Compact) with zero jitter.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -92,262 +81,281 @@ fun PillBar(
         label = "pillDragY"
     )
 
+    // Unified symmetrical animation curve for BOTH Expanded -> Compact and Compact -> Expanded
+    val animSpecFloat = tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
+    val animSpecDp = tween<androidx.compose.ui.unit.Dp>(durationMillis = 240, easing = FastOutSlowInEasing)
+
+    val sideAlpha by animateFloatAsState(
+        targetValue = if (folded) 0f else 1f,
+        animationSpec = animSpecFloat,
+        label = "pillSideAlpha"
+    )
+    val sideScale by animateFloatAsState(
+        targetValue = if (folded) 0.55f else 1f,
+        animationSpec = animSpecFloat,
+        label = "pillSideScale"
+    )
+    val sideSize by animateDpAsState(
+        targetValue = if (folded) 0.dp else Metrics.pill,
+        animationSpec = animSpecDp,
+        label = "pillSideSize"
+    )
+    val sideGap by animateDpAsState(
+        targetValue = if (folded) 0.dp else 8.dp,
+        animationSpec = animSpecDp,
+        label = "pillSideGap"
+    )
+    val pillHeight by animateDpAsState(
+        targetValue = if (folded) 32.dp else Metrics.pill,
+        animationSpec = animSpecDp,
+        label = "pillHeight"
+    )
+    val textScale by animateFloatAsState(
+        targetValue = if (folded) 0.85f else 1f,
+        animationSpec = animSpecFloat,
+        label = "pillTextScale"
+    )
+
     val canGoBackOrClose = tab.canGoBack || (browser.prefs.swipeBackCloses && tab.openerTabId != null && !tab.isPinned)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        AnimatedContent(
-            targetState = folded,
-            transitionSpec = {
-                (fadeIn(tween(150, easing = FastOutSlowInEasing)) +
-                    scaleIn(spring(Spring.DampingRatioNoBouncy, 520f), initialScale = 0.92f))
-                    .togetherWith(
-                        fadeOut(tween(110, easing = FastOutSlowInEasing)) +
-                            scaleOut(tween(110), targetScale = 0.94f)
-                    )
-            },
-            contentAlignment = Alignment.BottomCenter,
-            label = "pillMode"
-        ) { isFolded ->
-            if (isFolded) {
-                // Compact adaptive-width folded capsule hugging the current website's domain
+        val fullPillWidth = (maxWidth - Metrics.pill * 2 - 16.dp).coerceAtLeast(140.dp)
+        // Adaptive compact capsule width based on domain string length (always smooth & never clips)
+        val compactTargetWidth = (56.dp + (tab.short.length * 7.6f).dp).coerceIn(96.dp, minOf(228.dp, fullPillWidth))
+        val pillWidth by animateDpAsState(
+            targetValue = if (folded) compactTargetWidth else fullPillWidth,
+            animationSpec = animSpecDp,
+            label = "pillWidth"
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            // Back button (smoothly collapses/expands symmetrically)
+            if (sideSize > 1.dp) {
                 Box(
                     modifier = Modifier
-                        .wrapContentWidth()
-                        .widthIn(min = 84.dp, max = 230.dp)
-                        .height(32.dp)
-                        .shadow(6.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.12f))
-                        .searchGlass(palette, RoundedCornerShape(50))
+                        .size(sideSize)
+                        .graphicsLayer {
+                            alpha = sideAlpha
+                            scaleX = sideScale
+                            scaleY = sideScale
+                        }
+                        .shadow(6.dp * sideAlpha, CircleShape, ambientColor = palette.ink.copy(alpha = 0.08f))
+                        .searchGlass(palette, CircleShape)
                         .combinedClickable(
-                            onClick = { browser.unfoldPill() },
+                            enabled = !folded && canGoBackOrClose,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                browser.navigateBackOrCloseChild(tab)
+                            },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                browser.unfoldPill()
                                 browser.holding = true
                             }
-                        )
-                        .padding(horizontal = 14.dp),
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (!tab.isBlank && tab.icon != null) {
-                            TabMark(icon = tab.icon, letter = tab.letter, size = 13.dp)
-                        }
-                        Text(
-                            text = tab.short,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = SearchIcons.ChevronLeft,
+                        contentDescription = "Back",
+                        tint = palette.ink.copy(alpha = if (canGoBackOrClose) 1f else 0.32f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            if (sideGap > 0.5.dp) {
+                Spacer(modifier = Modifier.width(sideGap))
+            }
+
+            // Center Address Pill (continuous width & height interpolation in both directions)
+            Box(
+                modifier = Modifier
+                    .width(pillWidth)
+                    .height(pillHeight)
+                    .graphicsLayer {
+                        translationX = smoothDragX
+                        translationY = smoothDragY
+                    }
+                    .shadow(if (folded) 6.dp else 8.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.10f))
+                    .searchGlass(palette, RoundedCornerShape(50))
+                    .pointerInput(tab.id, folded) {
+                        if (folded) return@pointerInput
+                        var axis = 0
+                        detectDragGestures(
+                            onDragStart = {
+                                axis = 0
+                                rawDragX = 0f
+                                rawDragY = 0f
+                                dragging = true
+                                walkHeading = null
+                            },
+                            onDragEnd = {
+                                dragging = false
+                                if (axis == 1) {
+                                    if (rawDragX < -90f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        browser.walkBy(+1)
+                                    } else if (rawDragX > 90f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        browser.walkBy(-1)
+                                    }
+                                } else if (axis == 2 && rawDragY < -70f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    browser.showingTabs = true
+                                }
+                                rawDragX = 0f
+                                rawDragY = 0f
+                                walkHeading = null
+                                axis = 0
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                rawDragX = 0f
+                                rawDragY = 0f
+                                walkHeading = null
+                                axis = 0
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                rawDragX += dragAmount.x
+                                rawDragY += dragAmount.y
+                                if (axis == 0 && (abs(rawDragX) > 10f || abs(rawDragY) > 10f)) {
+                                    axis = if (abs(rawDragX) > abs(rawDragY)) 1 else if (rawDragY < 0f) 2 else -1
+                                }
+                                if (axis == 1) {
+                                    walkHeading = when {
+                                        rawDragX < -90f -> browser.neighbour(+1)?.short ?: "New tab"
+                                        rawDragX > 90f -> browser.neighbour(-1)?.short
+                                        else -> null
+                                    }
+                                }
+                            }
                         )
                     }
-                }
-            } else {
-                // Full unfolded bottom bar: [Back] [Adaptive/Expanded Pill] [Tabs]
+                    .combinedClickable(
+                        onClick = {
+                            if (folded) browser.unfoldPill() else browser.startEditing()
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (folded) browser.unfoldPill()
+                            browser.holding = true
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .graphicsLayer {
+                            scaleX = textScale
+                            scaleY = textScale
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    // Back button
-                    Box(
-                        modifier = Modifier
-                            .size(Metrics.pill)
-                            .shadow(6.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.08f))
-                            .searchGlass(palette, CircleShape)
-                            .combinedClickable(
-                                enabled = canGoBackOrClose,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    browser.navigateBackOrCloseChild(tab)
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    browser.holding = true
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = SearchIcons.ChevronLeft,
-                            contentDescription = "Back",
-                            tint = palette.ink.copy(alpha = if (canGoBackOrClose) 1f else 0.32f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    // Center Address Pill (crisp 1:1 proportions, GPU drag translation)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(Metrics.pill)
-                            .graphicsLayer {
-                                translationX = smoothDragX
-                                translationY = smoothDragY
-                            }
-                            .shadow(8.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.1f))
-                            .searchGlass(palette, RoundedCornerShape(50))
-                            .pointerInput(tab.id) {
-                                var axis = 0
-                                detectDragGestures(
-                                    onDragStart = {
-                                        axis = 0
-                                        rawDragX = 0f
-                                        rawDragY = 0f
-                                        dragging = true
-                                        walkHeading = null
-                                    },
-                                    onDragEnd = {
-                                        dragging = false
-                                        if (axis == 1) {
-                                            if (rawDragX < -90f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                browser.walkBy(+1)
-                                            } else if (rawDragX > 90f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                browser.walkBy(-1)
-                                            }
-                                        } else if (axis == 2 && rawDragY < -70f) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            browser.showingTabs = true
-                                        }
-                                        rawDragX = 0f
-                                        rawDragY = 0f
-                                        walkHeading = null
-                                        axis = 0
-                                    },
-                                    onDragCancel = {
-                                        dragging = false
-                                        rawDragX = 0f
-                                        rawDragY = 0f
-                                        walkHeading = null
-                                        axis = 0
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        rawDragX += dragAmount.x
-                                        rawDragY += dragAmount.y
-                                        if (axis == 0 && (abs(rawDragX) > 10f || abs(rawDragY) > 10f)) {
-                                            axis = if (abs(rawDragX) > abs(rawDragY)) 1 else if (rawDragY < 0f) 2 else -1
-                                        }
-                                        if (axis == 1) {
-                                            walkHeading = when {
-                                                rawDragX < -90f -> browser.neighbour(+1)?.short ?: "New tab"
-                                                rawDragX > 90f -> browser.neighbour(-1)?.short
-                                                else -> null
-                                            }
-                                        }
-                                    }
+                    if (walkHeading == null) {
+                        if (tab.isPrivate && !folded) {
+                            Icon(
+                                imageVector = SearchIcons.PrivateEye,
+                                contentDescription = "Private",
+                                tint = palette.muted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        if (!tab.isBlank) {
+                            if (tab.loading && !folded) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = palette.muted
                                 )
+                                Spacer(modifier = Modifier.width(7.dp))
+                            } else if (tab.icon != null || !folded) {
+                                TabMark(icon = tab.icon, letter = tab.letter, size = 15.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
-                            .combinedClickable(
-                                onClick = { browser.startEditing() },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    browser.holding = true
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            if (walkHeading == null) {
-                                if (tab.isPrivate) {
-                                    Icon(
-                                        imageVector = SearchIcons.PrivateEye,
-                                        contentDescription = "Private",
-                                        tint = palette.muted,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                if (!tab.isBlank) {
-                                    if (tab.loading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(13.dp),
-                                            strokeWidth = 1.6.dp,
-                                            color = palette.muted
-                                        )
-                                    } else {
-                                        TabMark(icon = tab.icon, letter = tab.letter, size = 16.dp)
-                                    }
-                                    Spacer(modifier = Modifier.width(7.dp))
-                                }
-                                if (Address.isHttp(tab.address)) {
-                                    Text(
-                                        text = "Not secure",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = palette.muted
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                            }
-
-                            Text(
-                                text = walkHeading ?: tab.short,
-                                fontSize = 15.sp,
-                                fontWeight = if (tab.isBlank && walkHeading == null) FontWeight.Normal else FontWeight.Medium,
-                                color = if (tab.isBlank && walkHeading == null) palette.muted else palette.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-
-                        // Bottom-edge loading hairline inside the capsule
-                        if (tab.loading && tab.progress > 0f && tab.progress < 1f) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth(tab.progress.coerceIn(0.05f, 1f))
-                                    .height(2.dp)
-                                    .clip(RoundedCornerShape(bottomStart = 50.dp, bottomEnd = 50.dp))
-                                    .background(palette.ink.copy(alpha = 0.45f))
+                        if (!folded && Address.isHttp(tab.address)) {
+                            Text(
+                                text = "Not secure",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.muted
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = walkHeading ?: tab.short,
+                        fontSize = 15.sp,
+                        fontWeight = if (tab.isBlank && walkHeading == null) FontWeight.Normal else FontWeight.Medium,
+                        color = if (tab.isBlank && walkHeading == null) palette.muted else palette.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                    // Tabs button
+                // Bottom-edge loading hairline inside the capsule
+                if (!folded && tab.loading && tab.progress > 0f && tab.progress < 1f) {
                     Box(
                         modifier = Modifier
-                            .size(Metrics.pill)
-                            .shadow(6.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.08f))
-                            .searchGlass(palette, CircleShape)
-                            .combinedClickable(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    browser.showingTabs = true
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    browser.newTab(isPrivate = tab.isPrivate, openField = true)
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = SearchIcons.Tabs,
-                            contentDescription = "Tabs (${browser.visibleCount})",
-                            tint = palette.ink,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth(tab.progress.coerceIn(0.05f, 1f))
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(bottomStart = 50.dp, bottomEnd = 50.dp))
+                            .background(palette.ink.copy(alpha = 0.45f))
+                    )
+                }
+            }
+
+            if (sideGap > 0.5.dp) {
+                Spacer(modifier = Modifier.width(sideGap))
+            }
+
+            // Tabs button (smoothly collapses/expands symmetrically)
+            if (sideSize > 1.dp) {
+                Box(
+                    modifier = Modifier
+                        .size(sideSize)
+                        .graphicsLayer {
+                            alpha = sideAlpha
+                            scaleX = sideScale
+                            scaleY = sideScale
+                        }
+                        .shadow(6.dp * sideAlpha, CircleShape, ambientColor = palette.ink.copy(alpha = 0.08f))
+                        .searchGlass(palette, CircleShape)
+                        .combinedClickable(
+                            enabled = !folded,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                browser.showingTabs = true
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                browser.newTab(isPrivate = tab.isPrivate, openField = true)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = SearchIcons.Tabs,
+                        contentDescription = "Tabs (${browser.visibleCount})",
+                        tint = palette.ink,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
