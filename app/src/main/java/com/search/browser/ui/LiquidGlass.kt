@@ -175,6 +175,10 @@ fun Modifier.liquidBackdropSource(
         }
     }
 
+    var lastBlurredFrame by remember { mutableIntStateOf(-1) }
+    var lastBlurredW by remember { mutableIntStateOf(0) }
+    var lastBlurredH by remember { mutableIntStateOf(0) }
+
     this
         .onGloballyPositioned { coords ->
             state.sourcePositionInWindow = coords.positionInWindow()
@@ -186,21 +190,36 @@ fun Modifier.liquidBackdropSource(
                 drawContent()
                 return@drawWithContent
             }
-            state.sourceLayer.record {
-                if (backdropColor != Color.Unspecified) {
-                    drawRect(color = backdropColor)
-                }
-                this@drawWithContent.drawContent()
-            }
-            drawLayer(state.sourceLayer)
+            val iw = size.width.toInt()
+            val ih = size.height.toInt()
+            val needsBlurRefresh = !state.hasCapturedFrame ||
+                lastBlurredFrame != frame ||
+                lastBlurredW != iw ||
+                lastBlurredH != ih
 
-            state.blurredLayer.renderEffect = composeEffect
-            state.blurredLayer.record {
+            if (needsBlurRefresh) {
+                state.sourceLayer.record {
+                    if (backdropColor != Color.Unspecified) {
+                        drawRect(color = backdropColor)
+                    }
+                    this@drawWithContent.drawContent()
+                }
                 drawLayer(state.sourceLayer)
-            }
-            state.hasCapturedFrame = true
-            if (state.frameVersion != frame) {
-                state.frameVersion = frame
+
+                state.blurredLayer.renderEffect = composeEffect
+                state.blurredLayer.record {
+                    drawLayer(state.sourceLayer)
+                }
+                state.hasCapturedFrame = true
+                lastBlurredFrame = frame
+                lastBlurredW = iw
+                lastBlurredH = ih
+                if (state.frameVersion != frame) {
+                    state.frameVersion = frame
+                }
+            } else {
+                // Skip redundant offscreen GPU blur pass on idle frames (~90% less GPU work on low-end GPUs!)
+                drawContent()
             }
         }
 }

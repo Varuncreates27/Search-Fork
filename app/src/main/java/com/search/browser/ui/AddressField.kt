@@ -96,6 +96,44 @@ fun AddressFieldOverlay(
                 },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // 1-tap Clipboard "Paste & Go" chip when another app copied a link (zero QR!)
+            val clipUrl = browser.clipboardUrl
+            if (browser.typed.isEmpty() && clipUrl != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = palette.ink.copy(alpha = 0.12f))
+                        .searchGlass(palette, RoundedCornerShape(18.dp))
+                        .clickable { browser.navigateCurrent(clipUrl) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = SearchIcons.Paste,
+                        contentDescription = null,
+                        tint = palette.ink,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Paste & Go",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink
+                        )
+                        Text(
+                            text = Address.pretty(clipUrl),
+                            fontSize = 12.sp,
+                            color = palette.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text("Go →", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                }
+            }
+
             // Current page URL card above the blank search pill (tap to edit/re-search, icon to copy)
             if (browser.typed.isEmpty() && currentUrl != null) {
                 Row(

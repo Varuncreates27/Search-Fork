@@ -45,6 +45,9 @@ class Shield(context: Context) {
     private var loadedDomains: Set<String>? = null
     private val loadLock = Any()
 
+    @Volatile
+    var blockAnnoyances: Boolean = sp.getBoolean("shield.annoyances", true)
+
     var version by mutableIntStateOf(0)
         private set
 
@@ -311,6 +314,9 @@ class Shield(context: Context) {
         }
         if (h == "reddit.com" || h.endsWith(".reddit.com")) {
             selectors.addAll(REDDIT_SLOTS)
+        }
+        if (blockAnnoyances) {
+            selectors.addAll(ANNOYANCE_SLOTS)
         }
         return selectors.joinToString(", ") +
             " { display: none !important; visibility: hidden !important; height: 0 !important; min-height: 0 !important; }"
@@ -630,6 +636,48 @@ class Shield(context: Context) {
             "shreddit-ad-post", "shreddit-comments-page-ad", "shreddit-sidebar-ad",
             "shreddit-dynamic-ad-link", "comment-tree-ad", ".promotedlink"
         )
+
+        /** Cookie consent banners, GDPR popups, and "Open in App" nag bars (toggleable in Settings). */
+        val ANNOYANCE_SLOTS = listOf(
+            "#onetrust-consent-sdk", "#onetrust-banner-sdk", ".onetrust-pc-dark-filter",
+            "#CybotCookiebotDialog", "#CybotCookiebotDialogBodyUnderlay",
+            "#didomi-host", ".didomi-popup-container", "#didomi-notice",
+            ".qc-cmp2-container", "#qc-cmp2-ui", ".qc-cmp-cleanslate",
+            "#truste-consent-track", "#consent_blackbar", ".truste_box_overlay",
+            "#cookie-law-info-bar", ".cky-consent-container", ".cky-overlay",
+            ".osano-cm-window", ".klaro", "#cmplz-cookiebanner-container",
+            ".cc-window", ".cc-banner", "#cookie-notice", "#cookie-banner",
+            "#cookieBanner", "#cookie-consent", "#cookieConsent", ".cookie-banner",
+            ".cookie-consent", ".cookie-notice", ".cookie-popup", ".cookie-modal",
+            ".gdpr-banner", "#gdpr-cookie-message", "[id^=\"sp_message_container_\"]",
+            "div[class*=\"sp_veil\"]", "[aria-label*=\"cookie\" i][role=\"dialog\"]",
+            "[aria-label*=\"consent\" i][role=\"dialog\"]",
+            // Reddit / X / Pinterest / Quora "Open in App" nags
+            "xpromo-app-selector", "xpromo-bottom-sheet", "shreddit-async-loader[bundlename=\"xpromo_app_selector\"]",
+            ".XPromoPopup", ".XPromoPill", "[data-testid=\"xpromo-banner\"]",
+            "div[data-test-id=\"open-in-app-banner\"]", ".app-install-banner",
+            ".smartbanner", "#smartbanner"
+        )
+
+        /** Unlocks body/html scroll if a hidden cookie banner left overflow:hidden behind. */
+        val ANNOYANCE_UNLOCK_SCRIPT = """
+            (function(){
+              try {
+                var els = [document.documentElement, document.body];
+                els.forEach(function(el){
+                  if (!el) return;
+                  var cs = getComputedStyle(el);
+                  if (cs.overflow === 'hidden' || cs.overflowY === 'hidden') {
+                    var cls = (el.className || '').toString().toLowerCase();
+                    if (/cookie|consent|gdpr|cmp|onetrust|didomi|sp-message|no-scroll|modal-open/.test(cls)) {
+                      el.style.setProperty('overflow', 'auto', 'important');
+                      el.style.setProperty('overflow-y', 'auto', 'important');
+                    }
+                  }
+                });
+              } catch(_) {}
+            })();
+        """.trimIndent()
 
         val YOUTUBE_PATHS = listOf(
             "/api/stats/ads", "/pagead/", "/ptracking", "/get_midroll_info",

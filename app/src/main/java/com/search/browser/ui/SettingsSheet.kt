@@ -294,9 +294,9 @@ fun SettingsSheet(
                                 )
                                 HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
                                 SettingsToggleRow(
-                                    title = "In-app video PiP button",
-                                    checked = prefs.floatingVideo,
-                                    onCheckedChange = { prefs.updateFloatingVideo(it) }
+                                    title = "Background audio & YouTube play",
+                                    checked = prefs.backgroundAudio,
+                                    onCheckedChange = { browser.updateBackgroundAudio(it) }
                                 )
                                 HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
                                 SettingsToggleRow(
@@ -340,6 +340,18 @@ fun SettingsSheet(
                                     title = "Block ads and trackers",
                                     checked = prefs.shield,
                                     onCheckedChange = { browser.updateShieldGlobal(it) }
+                                )
+                                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
+                                SettingsToggleRow(
+                                    title = "Block cookie & app popups",
+                                    checked = prefs.blockAnnoyances,
+                                    onCheckedChange = { browser.updateBlockAnnoyances(it) }
+                                )
+                                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
+                                SettingsToggleRow(
+                                    title = "Lock Private tabs (biometric)",
+                                    checked = prefs.privateLock,
+                                    onCheckedChange = { browser.updatePrivateLock(it) }
                                 )
                                 HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
                                 Row(

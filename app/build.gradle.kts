@@ -12,8 +12,8 @@ android {
         applicationId = "com.search.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         resourceConfigurations += listOf("en")
     }
 
@@ -36,14 +36,6 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("searchRelease")
-        }
-        create("fastRelease") {
-            initWith(getByName("release"))
-            isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("searchRelease")
-            matchingFallbacks += listOf("release", "debug")
         }
         debug {
             isMinifyEnabled = false

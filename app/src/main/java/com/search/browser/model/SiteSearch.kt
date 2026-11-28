@@ -91,7 +91,7 @@ object SiteSearch {
         AddressCommand("new_tab", "New Tab", listOf("new tab", "tab")),
         AddressCommand("new_private", "New Private Tab", listOf("private", "incognito")),
         AddressCommand("split", "Toggle Split View", listOf("split", "split view", "side by side")),
-        AddressCommand("reader", "Toggle Reader Mode", listOf("reader", "reading mode")),
+        AddressCommand("reader", "Toggle Book Session", listOf("book", "book session", "reader", "reading mode")),
         AddressCommand("zap", "Hide Elements", listOf("hide", "zap", "hide elements")),
         AddressCommand("style", "Edit Site Style (CSS)", listOf("css", "style", "boost", "site style")),
         AddressCommand("dusk", "Toggle Darken Pages (Dusk)", listOf("dusk", "dark mode", "darken")),

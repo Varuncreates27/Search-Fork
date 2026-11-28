@@ -1,6 +1,8 @@
 package com.search.browser.model
 
+import android.app.ActivityManager
 import android.app.DownloadManager
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -10,6 +12,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.view.View
 import android.webkit.CookieManager
@@ -25,6 +29,7 @@ import com.search.browser.BuildConfig
 import com.search.browser.updater.AppUpdater
 import com.search.browser.updater.ReleaseUpdate
 import com.search.browser.updater.UpdateState
+import com.search.browser.web.BackgroundAudioService
 import com.search.browser.web.CleanLink
 import com.search.browser.web.MarkdownReader
 import com.search.browser.web.MediaTracker
@@ -54,6 +59,15 @@ data class PeekState(
     val tab: Tab
 )
 
+data class QueuedLink(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val title: String,
+    val host: String
+)
+
+enum class BrowseMode { TABS, PRIVATE, GHOST }
+
 /**
  * Full Search Browser state combining Search-iOS mobile architecture with
  * Search macOS features: Spaces, Split View, Tab Groups, Pin & Live Folders,
@@ -61,11 +75,27 @@ data class PeekState(
  * Translate Page, Keep Awake, Try HTTPS First, and Arc/JSON Import & Export.
  */
 class BrowserState(
-    val appContext: Context
+    val appContext: Context,
+    freshLaunch: Boolean = true
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val sessionFile = File(appContext.filesDir, "session.json")
     private val spacesFile = File(appContext.filesDir, "spaces.json")
+
+    /** Adaptive low-RAM ("potato phone") detection: trims WebView/bitmap/blur budgets without removing any feature. */
+    val isLowRamDevice: Boolean = run {
+        try {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am == null) false
+            else {
+                val mi = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mi)
+                am.isLowRamDevice || mi.totalMem <= 3_800_000_000L
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     val prefs = Prefs(appContext)
     val downloads = DownloadsStore(appContext)
@@ -74,7 +104,8 @@ class BrowserState(
     val siteStyles = SiteStyles(appContext)
     val history = History(appContext)
     val bookmarks = Bookmarks(appContext)
-    val favicons = FaviconCache(appContext)
+    val savedBooks = SavedBooks(appContext)
+    val favicons = FaviconCache(appContext, isLowRam = isLowRamDevice)
 
     val spaces = mutableStateListOf<Space>()
     val tabGroups = mutableStateListOf<TabGroup>()
@@ -111,16 +142,34 @@ class BrowserState(
                 splitTab?.let { !it.isPrivate && sites.prefs(it.address).keepAwake == true } == true
         }
 
-    /** What's playing ("Sound in other tabs, in one place"): all out-of-sight tabs playing or paused by player. */
+    /** Authoritative, stable-order media list for Sidebar "What's Playing" (rows never jump mid-tap). */
+    val mediaQueueIds = mutableStateListOf<String>()
+    var activeAudioTabId by mutableStateOf<String?>(null)
+        private set
+    private var audioSwitchGuardUntilMs: Long = 0L
+
+    /** What's playing ("Sound in other tabs, in one place"): all out-of-sight tabs in media queue. */
     val whatsPlayingTabs: List<Tab>
         get() {
-            val visible = setOfNotNull(activeId, splitTabId, floatingVideoTabId)
-            return tabs
-                .filter { it.id !in visible && (it.isPlayingMedia || it.mediaPausedByPlayer) }
-                .sortedWith(
-                    compareByDescending<Tab> { it.isPlayingMedia }
-                        .thenByDescending { it.lastUsedMs }
-                )
+            val visible = setOfNotNull(activeId, splitTabId)
+            return mediaQueueIds.mapNotNull { id ->
+                tabs.firstOrNull { it.id == id && it.id !in visible }
+            }
+        }
+
+    /** Stable-order list for Sidebar "What's Playing" (zero row-jumping when tapping Play/Pause). */
+    val sidebarPlayingTabs: List<Tab>
+        get() = mediaQueueIds.mapNotNull { id -> tabs.firstOrNull { it.id == id } }
+
+    /** Background tabs whose WebView must stay attached to the Window so Chromium never halts audio playback. */
+    val backgroundAudioHostedTabs: List<Tab>
+        get() {
+            if (!prefs.backgroundAudio) return emptyList()
+            val visible = setOfNotNull(activeId, splitTabId)
+            val cap = if (isLowRamDevice) 3 else 5
+            return mediaQueueIds
+                .mapNotNull { id -> tabs.firstOrNull { it.id == id && it.id !in visible && it.webView != null } }
+                .take(cap)
         }
 
     fun spaceNameFor(tab: Tab): String =
@@ -128,6 +177,46 @@ class BrowserState(
         else spaces.firstOrNull { it.id == tab.spaceId }?.name ?: "Home"
 
     var whatsPlayingExpanded by mutableStateOf(false)
+    var videoAssistantOpen by mutableStateOf(false)
+    var bookDownloadOpen by mutableStateOf(false)
+
+    // Book Session typography & True AMOLED night reading state
+    var bookAmoled by mutableStateOf(false)
+    var bookFont by mutableStateOf("serif") // serif | sans | mono
+    var bookTint by mutableStateOf("paper") // paper | sepia
+
+    // Reading Queue ("Queue Link" from Peek -> 3D Page-Turn Reader)
+    val queuedLinks = mutableStateListOf<QueuedLink>()
+    var queueReaderOpen by mutableStateOf(false)
+
+    // 1-tap Clipboard "Paste & Go" URL detected when opening blank search pill
+    var clipboardUrl by mutableStateOf<String?>(null)
+        private set
+
+    // 3-section mode: Tabs | Private | Ghost (zero-data mode)
+    var browseMode by mutableStateOf(BrowseMode.TABS)
+
+    // Biometric / Device Credential lock for Private Tabs
+    var privateUnlocked by mutableStateOf(false)
+        private set
+
+    val deviceHasScreenLock: Boolean
+        get() = try {
+            (appContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
+        } catch (_: Exception) {
+            false
+        }
+
+    val isPrivateLocked: Boolean
+        get() = prefs.privateLock && deviceHasScreenLock && !privateUnlocked
+
+    fun unlockPrivateTabs() {
+        privateUnlocked = true
+    }
+
+    fun lockPrivateTabs() {
+        privateUnlocked = false
+    }
 
     /** In-app GitHub Releases self-updater state. */
     var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
@@ -139,11 +228,6 @@ class BrowserState(
     /** Count of currently sleeping tabs ("Sleeping tabs"). */
     val asleepTabCount: Int
         get() = tabs.count { it.isAsleep }
-
-    /** In-app Floating Video PiP tab when the user leaves a video-playing tab. */
-    var floatingVideoTabId by mutableStateOf<String?>(null)
-    val floatingVideoTab: Tab?
-        get() = floatingVideoTabId?.let { id -> tabs.firstOrNull { it.id == id } }
 
     var showingTabs by mutableStateOf(false)
     var privateView by mutableStateOf(false)
@@ -176,7 +260,8 @@ class BrowserState(
 
     fun bumpBackdrop() {
         val now = System.currentTimeMillis()
-        if (now - lastBackdropBumpMs >= 16L) {
+        val interval = if (isLowRamDevice) 33L else 16L
+        if (now - lastBackdropBumpMs >= interval) {
             lastBackdropBumpMs = now
             backdropFrameTick++
         }
@@ -231,8 +316,20 @@ class BrowserState(
         applyAutoClose()
         if (tabs.isEmpty()) {
             newTab(isPrivate = false, openField = false)
+        } else if (freshLaunch) {
+            // After completely closing the app, open cleanly in a New Tab while keeping prior tabs saved
+            val existingBlank = tabs.firstOrNull {
+                !it.isPrivate && !it.isPinned && it.spaceId == activeSpaceId && it.isBlank
+            }
+            if (existingBlank != null) {
+                privateView = false
+                activeId = existingBlank.id
+            } else {
+                newTab(isPrivate = false, openField = false)
+            }
         }
         refreshAllLiveFolders()
+        bindBackgroundAudioControls()
     }
 
     fun ensureWebView(tab: Tab): SearchWebView {
@@ -246,6 +343,8 @@ class BrowserState(
             isDuskEnabled = { prefs.dusk && isDarkTheme },
             isSiteStylesEnabled = { prefs.siteStylesEnabled },
             isPreventTracking = { prefs.preventTracking },
+            isBackgroundAudioEnabled = { prefs.backgroundAudio },
+            isMediaPlaying = { tab.isPlayingMedia || tab.isPlayingVideo },
             callbacks = object : WebCallbacks {
                 override fun onUrlChanged(url: String) {
                     if (tab.address != url) {
@@ -330,9 +429,62 @@ class BrowserState(
                 }
 
                 override fun onMediaPlayingChanged(playing: Boolean, hasVideo: Boolean) {
-                    tab.isPlayingMedia = playing
-                    tab.isPlayingVideo = hasVideo
-                    if (playing) tab.mediaPausedByPlayer = false
+                    val now = System.currentTimeMillis()
+                    val guarded = now < audioSwitchGuardUntilMs
+                    if (playing) {
+                        // During an explicit handoff/switch, reject stale play reports from non-owner tabs!
+                        if (guarded && activeAudioTabId != null && tab.id != activeAudioTabId) {
+                            tab.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
+                            tab.isPlayingMedia = false
+                            tab.isPlayingVideo = false
+                            if (tab.id in mediaQueueIds) tab.mediaPausedByPlayer = true
+                            return
+                        }
+                        // Authoritative handoff: new song takes ownership, previous song pauses & stays listed
+                        activeAudioTabId = tab.id
+                        audioSwitchGuardUntilMs = now + 2200L
+                        if (tab.id !in mediaQueueIds) {
+                            mediaQueueIds.add(0, tab.id)
+                            val cap = if (isLowRamDevice) 4 else 6
+                            while (mediaQueueIds.size > cap) {
+                                val droppedId = mediaQueueIds.removeAt(mediaQueueIds.lastIndex)
+                                tabs.firstOrNull { it.id == droppedId }?.mediaPausedByPlayer = false
+                            }
+                        }
+                        var handedOff = false
+                        tabs.forEach { other ->
+                            if (other.id != tab.id && (other.isPlayingMedia || other.isPlayingVideo)) {
+                                other.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
+                                other.isPlayingMedia = false
+                                other.isPlayingVideo = false
+                                other.mediaPausedByPlayer = true
+                                if (other.id !in mediaQueueIds) mediaQueueIds.add(other.id)
+                                handedOff = true
+                            }
+                        }
+                        if (handedOff) {
+                            tab.webView?.evaluateJavascript(
+                                "window.__searchUserPaused=false;window.__searchBgAutoResumeUntil=Date.now()+2800;",
+                                null
+                            )
+                        }
+                        tab.isPlayingMedia = true
+                        tab.isPlayingVideo = hasVideo
+                        tab.mediaPausedByPlayer = false
+                        tab.lastUsedMs = now
+                        if (tab.snapshot == null) tab.captureSnapshot(force = false)
+                    } else {
+                        // Ignore transient buffering dips while the owner tab is actively switching/starting
+                        if (guarded && tab.id == activeAudioTabId) return
+                        tab.isPlayingMedia = false
+                        tab.isPlayingVideo = false
+                        if (activeAudioTabId == tab.id) activeAudioTabId = null
+                        if (tab.id in mediaQueueIds) {
+                            tab.mediaPausedByPlayer = true
+                        }
+                    }
+                    syncWebViewPauseStates()
+                    syncBackgroundAudioService()
                 }
 
                 override fun onLinkPeek(url: String) {
@@ -408,27 +560,73 @@ class BrowserState(
      * - Caps in-memory thumbnail bitmaps to 6 most-recently-used tabs
      */
     private fun syncWebViewPauseStates() {
-        val visible = setOfNotNull(activeId, splitTabId, floatingVideoTabId, peek?.tab?.id)
+        val visible = setOfNotNull(activeId, splitTabId, peek?.tab?.id)
         tabs.forEach { t ->
             val wv = t.webView ?: return@forEach
-            if (t.id in visible || t.isPlayingMedia || t.isPlayingVideo) {
+            val isVisible = t.id in visible
+            val isOwnerPlaying = (activeAudioTabId == t.id) && (t.isPlayingMedia || t.isPlayingVideo)
+            val bgPlaying = !isVisible && prefs.backgroundAudio && isOwnerPlaying
+            if (isVisible) {
+                wv.isBackgroundHosted = false
+                wv.onResume()
+                wv.resumeTimers()
+                wv.evaluateJavascript(MediaTracker.audioOnlyModeScript(false), null)
+            } else if (bgPlaying) {
+                // Keep playing across other tabs at lowest video bandwidth + crisp audio!
+                wv.isBackgroundHosted = true
+                wv.onResume()
+                wv.resumeTimers()
+                wv.evaluateJavascript(MediaTracker.backgroundPlayScript(true, armAutoResume = true), null)
+                wv.evaluateJavascript(MediaTracker.audioOnlyModeScript(true), null)
+            } else if (!isVisible && prefs.backgroundAudio && (t.mediaPausedByPlayer || t.id in mediaQueueIds)) {
+                // Keep paused What's Playing tab attached & warm so 1-tap switch is instant
+                wv.isBackgroundHosted = true
                 wv.onResume()
             } else {
+                wv.isBackgroundHosted = false
                 wv.onPause()
             }
+        }
+    }
+
+    /**
+     * Proactively runs Foreground MediaPlayback service while the app is foreground-eligible
+     * (prevents Android 12+ ForegroundServiceStartNotAllowedException when locking screen / switching apps)
+     * and keeps lock-screen controls synchronized with current media state.
+     */
+    private fun syncBackgroundAudioService() {
+        val playing = tabs.firstOrNull { it.isPlayingMedia || it.isPlayingVideo }
+        val pausedHolder = tabs.firstOrNull { it.mediaPausedByPlayer }
+        if (prefs.backgroundAudio && playing != null) {
+            BackgroundAudioService.startOrUpdate(
+                appContext,
+                title = playing.title.ifBlank { playing.short },
+                subtitle = Address.host(playing.address ?: "").ifBlank { "Playing in Search" },
+                paused = false
+            )
+        } else if (prefs.backgroundAudio && pausedHolder != null) {
+            BackgroundAudioService.startOrUpdate(
+                appContext,
+                title = pausedHolder.title.ifBlank { pausedHolder.short },
+                subtitle = "Paused · " + Address.host(pausedHolder.address ?: "").ifBlank { "Search" },
+                paused = true
+            )
+        } else {
+            BackgroundAudioService.stop(appContext)
         }
     }
 
     fun sleepInactiveTabs() {
         val timeout = prefs.tabSleep.timeoutMs ?: return
         val now = System.currentTimeMillis()
-        val protectedIds = setOfNotNull(activeId, splitTabId, floatingVideoTabId, peek?.tab?.id)
+        val protectedIds = setOfNotNull(activeId, splitTabId, peek?.tab?.id)
         tabs.forEach { t ->
             if (t.webView != null &&
                 !t.isBlank &&
                 t.id !in protectedIds &&
                 !t.isPlayingMedia &&
                 !t.isPlayingVideo &&
+                !t.mediaPausedByPlayer &&
                 sites.prefs(t.address).keepAwake != true &&
                 (now - t.lastUsedMs) >= timeout
             ) {
@@ -439,13 +637,12 @@ class BrowserState(
 
     fun sleepTab(tab: Tab) {
         if (tab.id == activeId || tab.isBlank) return
-        if (floatingVideoTabId == tab.id) floatingVideoTabId = null
         tab.putToSleep()
         say("Tab put to sleep")
     }
 
     fun sleepOtherTabs() {
-        val protectedIds = setOfNotNull(activeId, splitTabId, floatingVideoTabId, peek?.tab?.id)
+        val protectedIds = setOfNotNull(activeId, splitTabId, peek?.tab?.id)
         var count = 0
         tabs.forEach { t ->
             if (t.webView != null &&
@@ -462,15 +659,17 @@ class BrowserState(
         say(if (count > 0) "$count tab${if (count == 1) "" else "s"} put to sleep" else "No active background tabs")
     }
 
-    private fun trimBackgroundWebViews(maxLive: Int = 4) {
+    private fun trimBackgroundWebViews(maxLive: Int = if (isLowRamDevice) 2 else 4) {
         sleepInactiveTabs()
-        val protectedIds = setOfNotNull(activeId, splitTabId, floatingVideoTabId, peek?.tab?.id)
+        val protectedIds = setOfNotNull(activeId, splitTabId, peek?.tab?.id)
         val liveBg = tabs
             .filter {
                 it.webView != null &&
                     it.id !in protectedIds &&
+                    it.id !in mediaQueueIds &&
                     !it.isPlayingMedia &&
                     !it.isPlayingVideo &&
+                    !it.mediaPausedByPlayer &&
                     sites.prefs(it.address).keepAwake != true
             }
             .sortedByDescending { it.lastUsedMs }
@@ -481,8 +680,8 @@ class BrowserState(
         syncWebViewPauseStates()
     }
 
-    private fun trimSnapshots(maxSnapshots: Int = 6) {
-        val protectedIds = setOfNotNull(activeId, splitTabId, floatingVideoTabId)
+    private fun trimSnapshots(maxSnapshots: Int = if (isLowRamDevice) 3 else 6) {
+        val protectedIds = setOfNotNull(activeId, splitTabId) + mediaQueueIds
         val withSnap = tabs
             .filter { it.snapshot != null && it.id !in protectedIds }
             .sortedByDescending { it.lastUsedMs }
@@ -493,89 +692,123 @@ class BrowserState(
     }
 
     fun trimMemory(aggressive: Boolean) {
-        trimBackgroundWebViews(maxLive = if (aggressive) 1 else 2)
-        trimSnapshots(maxSnapshots = if (aggressive) 0 else 3)
+        trimBackgroundWebViews(maxLive = if (aggressive || isLowRamDevice) 1 else 2)
+        trimSnapshots(maxSnapshots = if (aggressive) 0 else if (isLowRamDevice) 2 else 3)
+        if (aggressive) favicons.trimMemory()
     }
 
     fun onAppForegrounded() {
         active?.webView?.resumeTimers()
         sleepInactiveTabs()
         syncWebViewPauseStates()
+        syncBackgroundAudioService()
     }
 
-    // --- Floating Video (In-app PiP when leaving a video tab) ---
+    // --- Background Audio / Screen-Locked Playback & Video Assistant ---
 
-    private fun maybeFloatLeavingTab(leaving: Tab?, incomingTabId: String?) {
-        if (leaving == null || leaving.id == incomingTabId) return
-        if ((leaving.isPlayingMedia || leaving.isPlayingVideo) && leaving.webView != null && leaving.snapshot == null) {
-            leaving.webView?.captureSnapshot()?.let { leaving.snapshot = it }
-        }
-        if (!prefs.floatingVideo) return
-        if (leaving.isPlayingVideo && leaving.webView != null) {
-            floatingVideoTabId = leaving.id
-            leaving.webView?.apply {
-                onResume()
-                resumeTimers()
-                evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
+    private fun primaryPlayingTab(): Tab? =
+        active?.takeIf { it.isPlayingMedia || it.isPlayingVideo }
+            ?: tabs.firstOrNull { it.isPlayingMedia || it.isPlayingVideo }
+            ?: tabs.firstOrNull { it.mediaPausedByPlayer }
+
+    private fun bindBackgroundAudioControls() {
+        BackgroundAudioService.controlListener = object : BackgroundAudioService.ControlListener {
+            override fun onTogglePlay() {
+                scope.launch {
+                    val tab = primaryPlayingTab() ?: return@launch
+                    toggleVideoPlay(tab)
+                    delay(120)
+                    val title = tab.title.ifBlank { tab.short }
+                    val sub = Address.host(tab.address ?: "").ifBlank { "Search Audio" }
+                    BackgroundAudioService.startOrUpdate(
+                        appContext,
+                        title = title,
+                        subtitle = sub,
+                        paused = !tab.isPlayingMedia && !tab.isPlayingVideo
+                    )
+                }
+            }
+
+            override fun onSeek(deltaSec: Int) {
+                scope.launch {
+                    primaryPlayingTab()?.let { seekVideo(it, deltaSec) }
+                }
+            }
+
+            override fun onStopAll() {
+                scope.launch {
+                    activeAudioTabId = null
+                    mediaQueueIds.clear()
+                    tabs.forEach { t ->
+                        if (t.isPlayingMedia || t.isPlayingVideo || t.mediaPausedByPlayer) {
+                            t.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
+                            t.isPlayingMedia = false
+                            t.isPlayingVideo = false
+                            t.mediaPausedByPlayer = false
+                        }
+                    }
+                    BackgroundAudioService.stop(appContext)
+                }
             }
         }
     }
 
-    fun floatVideoTab(tab: Tab) {
-        val wv = tab.webView ?: return
-        floatingVideoTabId = tab.id
-        wv.onResume()
-        wv.resumeTimers()
-        wv.evaluateJavascript(MediaTracker.ENTER_PIP_VIEW_SCRIPT, null)
-        // If floating the active tab, switch to another tab (or blank tab) so user can browse while watching
-        if (tab.id == activeId) {
-            val other = tabs.firstOrNull {
-                it.id != tab.id && it.isPrivate == tab.isPrivate && (tab.isPrivate || it.spaceId == activeSpaceId)
-            }
-            if (other != null) {
-                activeId = other.id
-                if (!other.isBlank) ensureWebView(other)
-            } else {
-                val fresh = Tab(isPrivate = tab.isPrivate, initialSpaceId = activeSpaceId)
-                tabs.add(fresh)
-                activeId = fresh.id
-            }
+    fun updateBackgroundAudio(enabled: Boolean) {
+        prefs.updateBackgroundAudio(enabled)
+        tabs.forEach { t ->
+            t.webView?.evaluateJavascript(MediaTracker.backgroundPlayScript(enabled), null)
         }
-        syncWebViewPauseStates()
+        if (!enabled) BackgroundAudioService.stop(appContext)
     }
 
-    fun closeFloatingVideo() {
-        val tab = floatingVideoTab
-        floatingVideoTabId = null
-        tab?.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
-        tab?.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
-        tab?.isPlayingVideo = false
-        tab?.isPlayingMedia = false
-        syncWebViewPauseStates()
+    fun updateBlockAnnoyances(enabled: Boolean) {
+        prefs.updateBlockAnnoyances(enabled)
+        shield.blockAnnoyances = enabled
+        tabs.forEach { t -> t.webView?.injectCosmeticAndVeils(t.address) }
     }
 
-    fun returnToFloatingVideo() {
-        val tab = floatingVideoTab ?: return
-        floatingVideoTabId = null
-        tab.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
-        select(tab)
+    fun updatePrivateLock(enabled: Boolean) {
+        prefs.updatePrivateLock(enabled)
+        if (!enabled) privateUnlocked = true
     }
 
-    fun seekFloatingVideo(deltaSec: Int) {
-        floatingVideoTab?.webView?.evaluateJavascript(MediaTracker.seekScript(deltaSec), null)
+    fun setVideoSpeed(tab: Tab, speed: Float) {
+        tab.videoSpeed = speed
+        tab.webView?.evaluateJavascript(MediaTracker.setPlaybackRateScript(speed), null)
     }
 
-    fun toggleFloatingVideoPlay() {
-        val tab = floatingVideoTab ?: return
-        tab.webView?.evaluateJavascript(MediaTracker.TOGGLE_PLAY_SCRIPT) { res ->
-            val playing = res?.trim() == "true"
-            tab.isPlayingMedia = playing
-            tab.isPlayingVideo = playing
-            tab.mediaPausedByPlayer = !playing
+    fun seekVideo(tab: Tab, deltaSec: Int) {
+        tab.webView?.evaluateJavascript(MediaTracker.seekScript(deltaSec), null)
+    }
+
+    fun toggleVideoPlay(tab: Tab) {
+        if (tab.isPlayingMedia || tab.isPlayingVideo) {
+            toggleWhatsPlaying(tab)
+        } else {
+            toggleWhatsPlaying(tab)
         }
+    }
+
+    fun toggleVideoMute(tab: Tab) {
+        tab.webView?.evaluateJavascript(MediaTracker.TOGGLE_MUTE_SCRIPT) { res ->
+            tab.videoMuted = res?.trim() == "true"
+        }
+    }
+
+    fun toggleVideoFullscreen(tab: Tab) {
+        tab.webView?.evaluateJavascript(MediaTracker.FULLSCREEN_VIDEO_SCRIPT, null)
     }
 
     fun onDestroy() {
+        BackgroundAudioService.controlListener = null
+        BackgroundAudioService.stop(appContext)
+        if (tabs.any { it.isGhost }) {
+            try {
+                CookieManager.getInstance().removeSessionCookies(null)
+                WebStorage.getInstance().deleteAllData()
+            } catch (_: Exception) {
+            }
+        }
         saveSessionNow()
         saveSpacesAndFolders()
         tabs.forEach {
@@ -602,24 +835,19 @@ class BrowserState(
     // --- Spaces ---
 
     fun selectSpace(space: Space) {
-        val leaving = active
+        active?.captureSnapshot(force = false)
         activeSpaceId = space.id
         privateView = false
+        browseMode = BrowseMode.TABS
         val inSpace = tabs.filter { !it.isPrivate && it.spaceId == space.id }
         if (inSpace.isNotEmpty()) {
             val pick = inSpace.maxByOrNull { it.lastUsedMs } ?: inSpace.first()
-            maybeFloatLeavingTab(leaving, pick.id)
-            if (floatingVideoTabId == pick.id) {
-                floatingVideoTabId = null
-                pick.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
-            }
             activeId = pick.id
             if (!pick.isBlank) ensureWebView(pick)
         } else {
             // Stay in the current view (e.g. TabsSheet) when switching to or creating an empty Space
             val fresh = Tab(isPrivate = false, initialSpaceId = space.id)
             tabs.add(fresh)
-            maybeFloatLeavingTab(leaving, fresh.id)
             activeId = fresh.id
         }
         syncWebViewPauseStates()
@@ -666,14 +894,34 @@ class BrowserState(
 
     // --- Tab Groups ---
 
-    fun createTabGroup(name: String, firstTab: Tab? = null): TabGroup {
-        val clean = name.trim().ifBlank { "Group" }
+    fun nextDefaultGroupName(): String {
+        val used = tabGroups
+            .filter { it.spaceId == activeSpaceId }
+            .map { it.name.trim().lowercase() }
+            .toSet()
+        var n = 1
+        while ("default $n" in used) n++
+        return "Default $n"
+    }
+
+    fun createTabGroup(name: String = "", firstTab: Tab? = null): TabGroup {
+        val clean = name.trim().ifBlank { nextDefaultGroupName() }
         val g = TabGroup(spaceId = activeSpaceId, name = clean)
         tabGroups.add(g)
         firstTab?.let { it.groupId = g.id }
         saveSpacesAndFolders()
         scheduleSessionSave()
         return g
+    }
+
+    fun renameTabGroup(groupId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val idx = tabGroups.indexOfFirst { it.id == groupId }
+        if (idx >= 0) {
+            tabGroups[idx] = tabGroups[idx].copy(name = clean)
+            saveSpacesAndFolders()
+        }
     }
 
     fun toggleTabGroup(groupId: String) {
@@ -686,7 +934,14 @@ class BrowserState(
 
     fun assignTabToGroup(tab: Tab, groupId: String?) {
         tab.groupId = groupId
+        pruneEmptyGroups()
         scheduleSessionSave()
+    }
+
+    private fun pruneEmptyGroups() {
+        val before = tabGroups.size
+        tabGroups.removeAll { g -> tabs.none { it.groupId == g.id } }
+        if (tabGroups.size != before) saveSpacesAndFolders()
     }
 
     // --- Pin Folders & Live RSS/Atom Folders ---
@@ -776,24 +1031,71 @@ class BrowserState(
 
     // --- Core Tabs ---
 
+    fun setBrowseModeSection(mode: BrowseMode) {
+        browseMode = mode
+        privateView = (mode != BrowseMode.TABS)
+    }
+
+    fun vanishGhostTabs() {
+        val ghosts = tabs.filter { it.isGhost }
+        ghosts.forEach { t ->
+            t.webView?.apply {
+                stopLoading()
+                clearHistory()
+                clearCache(true)
+                clearFormData()
+            }
+            t.destroyWebView()
+            t.releaseSnapshot()
+        }
+        tabs.removeAll { it.isGhost }
+        try {
+            CookieManager.getInstance().removeSessionCookies(null)
+            WebStorage.getInstance().deleteAllData()
+        } catch (_: Exception) {
+        }
+        if (activeId != null && tabs.none { it.id == activeId }) {
+            val fallback = tabs.lastOrNull()
+            if (fallback != null) {
+                activeId = fallback.id
+                browseMode = if (fallback.isPrivate) BrowseMode.PRIVATE else BrowseMode.TABS
+                privateView = fallback.isPrivate
+            } else {
+                browseMode = BrowseMode.TABS
+                privateView = false
+                newTab(isPrivate = false, openField = false)
+            }
+        }
+        say("Ghost tabs vanished")
+    }
+
     fun newTab(
         isPrivate: Boolean = false,
+        isGhost: Boolean = false,
         openField: Boolean = true,
         url: String? = null,
-        openerTabId: String? = null
+        openerTabId: String? = null,
+        groupId: String? = null
     ): Tab {
         val leaving = active
         leaving?.captureSnapshot()
+        val effectivePrivate = isPrivate || isGhost
         val tab = Tab(
-            isPrivate = isPrivate,
+            isPrivate = effectivePrivate,
+            isGhost = isGhost,
             initialUrl = url,
             initialSpaceId = activeSpaceId,
+            initialGroupId = if (effectivePrivate) null else groupId,
             openerTabId = openerTabId
         )
-        maybeFloatLeavingTab(leaving, tab.id)
         tabs.add(tab)
         activeId = tab.id
-        privateView = isPrivate
+        privateView = effectivePrivate
+        browseMode = when {
+            isGhost -> BrowseMode.GHOST
+            effectivePrivate -> BrowseMode.PRIVATE
+            else -> BrowseMode.TABS
+        }
         showingTabs = false
         unfoldPill()
         if (!url.isNullOrBlank()) {
@@ -865,14 +1167,8 @@ class BrowserState(
     }
 
     fun select(tab: Tab) {
-        val leaving = active
         if (tab.id != activeId) {
-            leaving?.captureSnapshot()
-            maybeFloatLeavingTab(leaving, tab.id)
-        }
-        if (floatingVideoTabId == tab.id) {
-            floatingVideoTabId = null
-            tab.webView?.evaluateJavascript(MediaTracker.EXIT_PIP_VIEW_SCRIPT, null)
+            active?.captureSnapshot()
         }
         if (tab.id == splitTabId) {
             swapSplitPanes()
@@ -880,12 +1176,22 @@ class BrowserState(
             return
         }
         activeId = tab.id
-        if (!tab.isPrivate) activeSpaceId = tab.spaceId
+        if (!tab.isPrivate) {
+            activeSpaceId = tab.spaceId
+            lockPrivateTabs()
+        }
         tab.lastUsedMs = System.currentTimeMillis()
         privateView = tab.isPrivate
+        browseMode = when {
+            tab.isGhost -> BrowseMode.GHOST
+            tab.isPrivate -> BrowseMode.PRIVATE
+            else -> BrowseMode.TABS
+        }
         showingTabs = false
         editing = false
         holding = false
+        videoAssistantOpen = false
+        bookDownloadOpen = false
         unfoldPill()
         if (!tab.isBlank) ensureWebView(tab)
         trimBackgroundWebViews()
@@ -920,7 +1226,6 @@ class BrowserState(
     fun close(tab: Tab) {
         if (zapping?.tabId == tab.id) stopZap()
         if (splitTabId == tab.id) splitTabId = null
-        if (floatingVideoTabId == tab.id) floatingVideoTabId = null
         if (!tab.isPrivate && !tab.isBlank) {
             closed.add(0, ClosedTabEntry(tab.address!!, tab.title.ifBlank { tab.short }))
             if (closed.size > 20) closed.removeAt(closed.lastIndex)
@@ -928,9 +1233,26 @@ class BrowserState(
         val idx = tabs.indexOfFirst { it.id == tab.id }
         val wasActive = tab.id == activeId
         val wasPrivate = tab.isPrivate
+        val wasGhost = tab.isGhost
         val spaceOfTab = tab.spaceId
+        if (wasGhost) {
+            tab.webView?.apply {
+                stopLoading()
+                clearHistory()
+                clearCache(true)
+                clearFormData()
+            }
+            try {
+                CookieManager.getInstance().removeSessionCookies(null)
+            } catch (_: Exception) {
+            }
+        }
         tab.destroyWebView()
         tabs.removeAll { it.id == tab.id }
+        mediaQueueIds.remove(tab.id)
+        if (activeAudioTabId == tab.id) activeAudioTabId = null
+        pruneEmptyGroups()
+        syncBackgroundAudioService()
 
         if (wasActive) {
             val sameSide = tabs.filter {
@@ -1005,11 +1327,25 @@ class BrowserState(
     // --- Address editing, Site Shortcuts & Commands ---
 
     fun startEditing() {
-        // Open blank so user can search immediately; current page URL shows in a card right above the pill
+        // Open blank so user can search immediately; current page URL & clipboard link show right above pill
         typed = ""
+        clipboardUrl = readClipboardUrl()
         unfoldPill()
         editing = true
         updateSuggestions("")
+    }
+
+    private fun readClipboardUrl(): String? {
+        return try {
+            val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+            val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()?.trim()
+            if (raw.isNullOrBlank() || raw.contains('\n') || raw.length > 500) return null
+            val parsed = Address.urlFromTyped(raw) ?: return null
+            val cur = active?.address
+            if (parsed == cur) null else parsed
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun dismissEditing() {
@@ -1340,7 +1676,7 @@ class BrowserState(
                         )
                         wv.loadDataWithBaseURL(pageUrl, html, "text/html", "UTF-8", pageUrl)
                         tab.reading = true
-                        say("Reading site's Markdown")
+                        say("Book session · Markdown")
                     } else {
                         runDomReader(tab, wv)
                     }
@@ -1356,34 +1692,175 @@ class BrowserState(
             val cleaned = result?.trim('"')
             if (cleaned == "read") {
                 tab.reading = true
+                applyBookStyle(tab)
             } else {
-                say("Reader isn't available on this page")
+                say("Book session isn't available on this page")
             }
         }
     }
 
-    // --- What's Playing (Player.swift) ---
+    fun applyBookStyle(tab: Tab? = active) {
+        tab?.webView?.evaluateJavascript(
+            Reader.bookStyleScript(bookFont, bookTint, bookAmoled),
+            null
+        )
+    }
 
-    fun toggleWhatsPlaying(tab: Tab) {
+    fun toggleBookAmoled(tab: Tab? = active) {
+        bookAmoled = !bookAmoled
+        applyBookStyle(tab)
+    }
+
+    fun setBookFont(tab: Tab? = active, font: String) {
+        bookFont = font
+        applyBookStyle(tab)
+    }
+
+    fun setBookTint(tab: Tab? = active, tint: String) {
+        bookTint = tint
+        bookAmoled = false
+        applyBookStyle(tab)
+    }
+
+    fun copyBookHighlights(tab: Tab) {
         val wv = tab.webView ?: return
-        if (tab.isPlayingMedia) {
-            wv.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
-            tab.isPlayingMedia = false
-            tab.mediaPausedByPlayer = true
-        } else {
-            wv.evaluateJavascript(MediaTracker.AGAIN_SCRIPT, null)
-            tab.mediaPausedByPlayer = false
-            tab.isPlayingMedia = true
+        bookDownloadOpen = false
+        wv.evaluateJavascript(Reader.EXPORT_HIGHLIGHTS_SCRIPT) { raw ->
+            try {
+                val jsonStr = if (raw.isNullOrBlank() || raw == "null") "[]" else org.json.JSONArray("[$raw]").optString(0, "[]")
+                val arr = org.json.JSONArray(jsonStr)
+                if (arr.length() == 0) {
+                    say("Select text to highlight first")
+                    return@evaluateJavascript
+                }
+                val sb = StringBuilder()
+                sb.append("# ").append(tab.title.ifBlank { tab.short }).append("\n")
+                tab.address?.let { sb.append(it).append("\n\n") }
+                for (i in 0 until arr.length()) {
+                    sb.append("- ").append(arr.optString(i)).append("\n")
+                }
+                val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Book Highlights", sb.toString().trim()))
+                say("Copied ${arr.length()} highlight${if (arr.length() == 1) "" else "s"}")
+            } catch (_: Exception) {
+                say("No highlights found")
+            }
         }
     }
 
+    /** Save the active Book Session clean HTML locally so it can be read anytime offline. */
+    fun saveBookSessionOffline(tab: Tab) {
+        val wv = tab.webView ?: return
+        bookDownloadOpen = false
+        wv.evaluateJavascript(
+            "(function(){return '<!DOCTYPE html>' + document.documentElement.outerHTML;})();"
+        ) { raw ->
+            val html = try {
+                if (raw.isNullOrBlank() || raw == "null") null
+                else org.json.JSONArray("[$raw]").optString(0)
+            } catch (_: Exception) {
+                null
+            }
+            if (html.isNullOrBlank()) {
+                say("Couldn't save offline book")
+                return@evaluateJavascript
+            }
+            val title = tab.title.ifBlank { tab.short }
+            val url = tab.address ?: "about:blank"
+            savedBooks.save(title, url, html)
+            say("Saved offline book")
+        }
+    }
+
+    /** Open an offline Saved Book cleanly in Book Session mode (no network required). */
+    fun openSavedBook(book: SavedBook) {
+        val html = savedBooks.readHtml(book)
+        if (html.isNullOrBlank()) {
+            say("Offline file missing")
+            return
+        }
+        val tab = newTab(isPrivate = false, openField = false)
+        tab.address = book.url
+        tab.title = book.title
+        tab.reading = true
+        val wv = ensureWebView(tab)
+        wv.loadDataWithBaseURL(book.url, html, "text/html", "UTF-8", book.url)
+        bookmarksOpen = false
+        say("Opened offline book")
+    }
+
+    /** Print / Save active Book Session as a formatted PDF via Android's built-in PrintManager. */
+    fun printBookSessionAsPdf(activityContext: Context, tab: Tab) {
+        val wv = tab.webView ?: return
+        bookDownloadOpen = false
+        try {
+            val pm = activityContext.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val jobName = tab.title.ifBlank { "Book Session" }.take(60)
+            val adapter = wv.createPrintDocumentAdapter(jobName)
+            pm.print(jobName, adapter, PrintAttributes.Builder().build())
+        } catch (_: Exception) {
+            say("Couldn't open PDF printer")
+        }
+    }
+
+    // --- What's Playing (Authoritative single-owner playback switcher) ---
+
+    fun toggleWhatsPlaying(tab: Tab) {
+        val wv = tab.webView ?: ensureWebView(tab)
+        val now = System.currentTimeMillis()
+        val isCurrentlyPlaying = (activeAudioTabId == tab.id) && (tab.isPlayingMedia || tab.isPlayingVideo)
+
+        if (isCurrentlyPlaying) {
+            activeAudioTabId = null
+            audioSwitchGuardUntilMs = now + 1800L
+            wv.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
+            tab.isPlayingMedia = false
+            tab.isPlayingVideo = false
+            tab.mediaPausedByPlayer = true
+        } else {
+            // Claim single authoritative audio ownership BEFORE touching WebViews!
+            activeAudioTabId = tab.id
+            audioSwitchGuardUntilMs = now + 2800L
+            if (tab.id !in mediaQueueIds) mediaQueueIds.add(0, tab.id)
+
+            // Hard-pause EVERY other tab so nothing can fight for AudioFocus or hijack playback
+            tabs.forEach { other ->
+                if (other.id != tab.id) {
+                    val wasMedia = other.isPlayingMedia || other.isPlayingVideo || other.id in mediaQueueIds
+                    if (other.isPlayingMedia || other.isPlayingVideo) {
+                        other.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
+                    }
+                    other.isPlayingMedia = false
+                    other.isPlayingVideo = false
+                    if (wasMedia) other.mediaPausedByPlayer = true
+                }
+            }
+
+            // Resume ONLY the exact clicked tab via YouTube-native + primary-media PLAY_HARD_SCRIPT
+            wv.onResume()
+            wv.resumeTimers()
+            wv.evaluateJavascript(MediaTracker.backgroundPlayScript(prefs.backgroundAudio, armAutoResume = true), null)
+            wv.evaluateJavascript(MediaTracker.AGAIN_SCRIPT, null)
+            tab.mediaPausedByPlayer = false
+            tab.isPlayingMedia = true
+            tab.lastUsedMs = now
+        }
+        syncWebViewPauseStates()
+        syncBackgroundAudioService()
+    }
+
     fun dismissWhatsPlaying(tab: Tab) {
-        if (tab.isPlayingMedia) {
+        if (tab.isPlayingMedia || tab.isPlayingVideo || activeAudioTabId == tab.id) {
             tab.webView?.evaluateJavascript(MediaTracker.STILL_SCRIPT, null)
         }
+        if (activeAudioTabId == tab.id) activeAudioTabId = null
+        mediaQueueIds.remove(tab.id)
         tab.isPlayingMedia = false
+        tab.isPlayingVideo = false
         tab.mediaPausedByPlayer = false
         if (whatsPlayingTabs.isEmpty()) whatsPlayingExpanded = false
+        syncWebViewPauseStates()
+        syncBackgroundAudioService()
     }
 
     // --- GitHub Releases Self-Updater ---
@@ -1719,10 +2196,58 @@ class BrowserState(
         scheduleSessionSave()
     }
 
+    fun keepPeekInGroup(groupId: String? = null, forceNew: Boolean = false) {
+        val p = peek ?: return
+        peek = null
+        val cur = active
+        val targetGroupId = when {
+            groupId != null -> groupId
+            !forceNew && cur?.groupId != null -> cur.groupId!!
+            else -> {
+                val g = createTabGroup(
+                    name = nextDefaultGroupName(),
+                    firstTab = cur?.takeIf { !it.isPrivate && !it.isPinned && it.groupId == null }
+                )
+                g.id
+            }
+        }
+        p.tab.openerTabId = activeId
+        p.tab.groupId = targetGroupId
+        tabs.add(p.tab)
+        select(p.tab)
+        val groupName = tabGroups.firstOrNull { it.id == targetGroupId }?.name
+        say(if (!groupName.isNullOrBlank()) "Opened in \"$groupName\"" else "Opened in group")
+        scheduleSessionSave()
+    }
+
     fun dropPeek() {
         val p = peek ?: return
         peek = null
         p.tab.destroyWebView()
+    }
+
+    fun queuePeekLink() {
+        val p = peek ?: return
+        peek = null
+        val url = p.tab.address ?: p.url
+        val title = p.tab.title.ifBlank { Address.host(url).ifBlank { "Queued Page" } }
+        val host = Address.host(url)
+        p.tab.destroyWebView()
+        if (queuedLinks.none { it.url == url }) {
+            queuedLinks.add(QueuedLink(url = url, title = title, host = host))
+        }
+        say("Queued (${queuedLinks.size} page${if (queuedLinks.size == 1) "" else "s"})")
+    }
+
+    fun removeQueuedLink(id: String) {
+        queuedLinks.removeAll { it.id == id }
+        if (queuedLinks.isEmpty()) queueReaderOpen = false
+    }
+
+    fun promoteQueuedToTab(link: QueuedLink) {
+        queuedLinks.removeAll { it.id == link.id }
+        queueReaderOpen = false
+        newTab(isPrivate = false, openField = false, url = link.url)
     }
 
     // --- Downloads ---
@@ -1770,11 +2295,31 @@ class BrowserState(
         say("Website data cleared")
     }
 
-    fun onAppBackgrounded(inPip: Boolean = false) {
+    fun onAppBackgrounded() {
         active?.captureSnapshot(force = false)
         saveSessionNow()
         saveSpacesAndFolders()
-        if (!inPip && tabs.none { it.isPlayingMedia || it.isPlayingVideo }) {
+        lockPrivateTabs()
+
+        val playingTabs = tabs.filter { it.isPlayingMedia || it.isPlayingVideo }
+        if (prefs.backgroundAudio && playingTabs.isNotEmpty()) {
+            playingTabs.forEach { t ->
+                t.webView?.apply {
+                    onResume()
+                    resumeTimers()
+                    evaluateJavascript(MediaTracker.backgroundPlayScript(true, armAutoResume = true), null)
+                    evaluateJavascript(MediaTracker.audioOnlyModeScript(true), null)
+                }
+            }
+            val primary = primaryPlayingTab() ?: playingTabs.first()
+            BackgroundAudioService.startOrUpdate(
+                appContext,
+                title = primary.title.ifBlank { primary.short },
+                subtitle = Address.host(primary.address ?: "").ifBlank { "Playing in Search" },
+                paused = false
+            )
+        } else {
+            BackgroundAudioService.stop(appContext)
             tabs.forEach { it.webView?.onPause() }
             active?.webView?.pauseTimers()
         }

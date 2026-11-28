@@ -242,7 +242,7 @@ fun HoldMenu(
 
             MenuRow(
                 icon = SearchIcons.Reader,
-                label = if (tab.reading) "Leave Reader" else "Reader",
+                label = if (tab.reading) "Leave Book session" else "Book session",
                 enabled = !tab.isBlank
             ) {
                 browser.toggleReader(tab)
@@ -252,9 +252,9 @@ fun HoldMenu(
             if (!tab.isBlank) {
                 if (tab.isPlayingVideo || tab.isPlayingMedia) {
                     MenuDivider(palette)
-                    MenuRow(SearchIcons.Deck, "Float video (PiP)") {
+                    MenuRow(SearchIcons.Sliders, "Video Assistant") {
                         onDismiss()
-                        browser.floatVideoTab(tab)
+                        browser.videoAssistantOpen = true
                     }
                 }
                 MenuDivider(palette)

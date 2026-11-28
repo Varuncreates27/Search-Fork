@@ -201,19 +201,6 @@ object SearchIcons {
         }
     }
 
-    val Pip: ImageVector by lazy {
-        strokeIcon("Pip") {
-            // Outer screen frame
-            moveTo(4f, 6f); quadTo(4f, 4.5f, 5.5f, 4.5f)
-            lineTo(18.5f, 4.5f); quadTo(20f, 4.5f, 20f, 6f)
-            lineTo(20f, 18f); quadTo(20f, 19.5f, 18.5f, 19.5f)
-            lineTo(5.5f, 19.5f); quadTo(4f, 19.5f, 4f, 18f); close()
-            // Inset mini-player window in bottom-right corner
-            moveTo(12f, 12.5f); lineTo(17.5f, 12.5f)
-            lineTo(17.5f, 17f); lineTo(12f, 17f); close()
-        }
-    }
-
     val Magnifier: ImageVector by lazy {
         strokeIcon("Magnifier") {
             moveTo(10.5f, 4.5f)
@@ -236,6 +223,32 @@ object SearchIcons {
             moveTo(16.8f, 16.8f); lineTo(18.4f, 18.4f)
             moveTo(18.4f, 5.6f); lineTo(16.8f, 7.2f)
             moveTo(7.2f, 16.8f); lineTo(5.6f, 18.4f)
+        }
+    }
+
+    val Moon: ImageVector by lazy {
+        strokeIcon("Moon") {
+            moveTo(19f, 14.5f)
+            arcTo(7f, 7f, 0f, true, true, 9.5f, 5f)
+            arcTo(5.5f, 5.5f, 0f, false, false, 19f, 14.5f)
+            close()
+        }
+    }
+
+    val Ghost: ImageVector by lazy {
+        strokeIcon("Ghost") {
+            moveTo(6f, 19f)
+            lineTo(6f, 10.5f)
+            arcTo(6f, 6f, 0f, true, true, 18f, 10.5f)
+            lineTo(18f, 19f)
+            lineTo(15.5f, 17f)
+            lineTo(13.5f, 19f)
+            lineTo(12f, 17f)
+            lineTo(10.5f, 19f)
+            lineTo(8.5f, 17f)
+            close()
+            moveTo(9.5f, 10.5f); lineTo(9.5f, 11.2f)
+            moveTo(14.5f, 10.5f); lineTo(14.5f, 11.2f)
         }
     }
 }

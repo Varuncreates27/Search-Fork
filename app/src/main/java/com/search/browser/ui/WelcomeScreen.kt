@@ -87,17 +87,17 @@ private val TUTORIAL_PAGES = listOf(
         summary = "Browse cleanly with built-in ad blocking, clean reading, and full control over how sites look.",
         tips = listOf(
             "Ad & YouTube Shield" to "Blocks ad/tracker domains, YouTube ads, cross-site cookies, and strips tracking parameters from links.",
-            "Reader & Hide Elements" to "Read articles (including a site's Markdown) distraction-free, or tap elements to Zap them away.",
+            "Book Session & Hide Elements" to "Read articles (including a site's Markdown) distraction-free, save offline or as PDF, or tap elements to Zap them away.",
             "Dusk & Site CSS" to "Darken bright websites in dark mode or write your own custom CSS per domain."
         )
     ),
     TutorialPage(
-        icon = SearchIcons.Pip,
+        icon = SearchIcons.Sliders,
         eyebrow = "VIDEO & APPEARANCE",
         title = "Made to fit you",
-        summary = "Watch videos while multitasking and style the entire app around your favorite look.",
+        summary = "Control every web video, listen with the screen off, and style the entire app around your favorite look.",
         tips = listOf(
-            "Picture-in-Picture" to "When a video plays, tap the circular PiP pill to watch with -10s, Play/Pause, and +10s controls.",
+            "Background Play & Video Assistant" to "Keep YouTube & web audio playing with the screen locked, and control speed (0.5×–2.5×), ±10s seek, and mute on any video.",
             "Wallpapers & Themes" to "Built-in paintings, Space colors, Monochrome AMOLED, Favicons as letters, and status-bar toggle.",
             "Foldable Sidebar" to "Open the full or Icons-only sidebar anytime from the Hold menu."
         )

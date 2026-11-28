@@ -33,6 +33,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +55,7 @@ import com.search.browser.model.PeekState
  * Minimal floating "Peek at a link" preview:
  * Compact centered card with generous breathing room from the top bar,
  * clean [favicon] Title bar sitting directly over the smaller preview,
- * and a sleek 4-row floating action menu beneath it.
+ * and a sleek floating action menu beneath it (including Open in Group).
  */
 @Composable
 fun PeekOverlay(
@@ -62,6 +66,11 @@ fun PeekOverlay(
     val tab = peek.tab
     val wv = browser.ensureWebView(tab)
     val host = Address.host(tab.address ?: peek.url)
+    val curGroup = browser.active?.groupId?.let { gid -> browser.tabGroups.firstOrNull { it.id == gid } }
+    val spaceGroups = browser.tabGroups.filter { g ->
+        g.spaceId == browser.activeSpaceId && browser.tabs.any { it.groupId == g.id }
+    }
+    var pickingGroup by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -147,8 +156,8 @@ fun PeekOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.54f)
-                    .heightIn(min = 260.dp, max = 440.dp)
+                    .fillMaxHeight(0.52f)
+                    .heightIn(min = 250.dp, max = 420.dp)
                     .shadow(20.dp, RoundedCornerShape(22.dp), ambientColor = palette.ink.copy(alpha = 0.16f))
                     .clip(RoundedCornerShape(22.dp))
                     .background(palette.ground)
@@ -194,30 +203,61 @@ fun PeekOverlay(
                 )
             }
 
-            // Compact left-aligned floating Liquid Glass 4-row action card
+            // Compact left-aligned floating Liquid Glass action card
             Column(
                 modifier = Modifier
-                    .widthIn(min = 210.dp, max = 250.dp)
+                    .widthIn(min = 216.dp, max = 256.dp)
                     .shadow(16.dp, RoundedCornerShape(18.dp), ambientColor = palette.ink.copy(alpha = 0.14f))
                     .liquidGlass(palette, RoundedCornerShape(18.dp), strongTint = true)
             ) {
-                PeekActionRow("Open in New Tab", Icons.Rounded.Add) {
-                    browser.keepPeek(behind = false)
-                }
-                HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
-                PeekActionRow("Open Behind", SearchIcons.Tabs) {
-                    browser.keepPeek(behind = true)
-                }
-                HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
-                PeekActionRow("Copy Link", SearchIcons.Link) {
-                    browser.copyUrl(tab.address ?: peek.url)
-                    browser.dropPeek()
-                }
-                HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
-                PeekActionRow("Share…", Icons.Rounded.Share) {
-                    val u = tab.address ?: peek.url
-                    browser.dropPeek()
-                    browser.shareUrl(u)
+                if (pickingGroup) {
+                    PeekActionRow("Back", SearchIcons.ChevronLeft) {
+                        pickingGroup = false
+                    }
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                    PeekActionRow("New Group (${browser.nextDefaultGroupName()})", Icons.Rounded.Add) {
+                        browser.keepPeekInGroup(null, forceNew = true)
+                    }
+                    spaceGroups.take(4).forEach { g ->
+                        HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                        PeekActionRow(g.name, SearchIcons.Deck) {
+                            browser.keepPeekInGroup(g.id)
+                        }
+                    }
+                } else {
+                    PeekActionRow("Open in New Tab", Icons.Rounded.Add) {
+                        browser.keepPeek(behind = false)
+                    }
+                    if (!tab.isPrivate) {
+                        HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                        val groupLabel = if (curGroup != null) "Open in \"${curGroup.name}\"" else "Open in Group"
+                        PeekActionRow(groupLabel, SearchIcons.Deck) {
+                            when {
+                                curGroup != null -> browser.keepPeekInGroup(curGroup.id)
+                                spaceGroups.isNotEmpty() -> pickingGroup = true
+                                else -> browser.keepPeekInGroup(null, forceNew = true)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                    PeekActionRow("Open Behind", SearchIcons.Tabs) {
+                        browser.keepPeek(behind = true)
+                    }
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                    PeekActionRow("Queue Link", SearchIcons.Reader) {
+                        browser.queuePeekLink()
+                    }
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                    PeekActionRow("Copy Link", SearchIcons.Link) {
+                        browser.copyUrl(tab.address ?: peek.url)
+                        browser.dropPeek()
+                    }
+                    HorizontalDivider(color = palette.hairline.copy(alpha = 0.65f))
+                    PeekActionRow("Share…", Icons.Rounded.Share) {
+                        val u = tab.address ?: peek.url
+                        browser.dropPeek()
+                        browser.shareUrl(u)
+                    }
                 }
             }
         }
@@ -234,12 +274,20 @@ private fun PeekActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(39.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, fontSize = 14.sp, color = palette.ink, modifier = Modifier.weight(1f))
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            color = palette.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
         Icon(icon, contentDescription = null, tint = palette.ink, modifier = Modifier.size(16.dp))
     }
 }

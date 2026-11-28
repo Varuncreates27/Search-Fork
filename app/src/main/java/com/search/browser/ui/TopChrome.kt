@@ -42,7 +42,7 @@ import com.search.browser.model.Tab
  * Top Chrome bars ported from Search macOS:
  * - Top Tab Bar ("Tabs on the side or on top")
  * - Bookmarks Bar ("Bookmarks bar — Or in the sidebar")
- * - What's Playing Bar ("Sound in other tabs, in one place", Player.swift)
+ * (What's Playing lives exclusively in the Sidebar so all other tabs stay clean.)
  */
 @Composable
 fun TopChromeStack(browser: BrowserState) {
@@ -51,9 +51,7 @@ fun TopChromeStack(browser: BrowserState) {
     val isPriv = browser.active?.isPrivate == true
     val showTopTabStrip = browser.prefs.topTabs && browser.roomy
     val showBookmarksBar = browser.prefs.bookmarksBar && browser.bookmarks.items.isNotEmpty() && !isPriv
-    val playingTabs = browser.whatsPlayingTabs
-    val primaryPlaying: Tab? = playingTabs.firstOrNull()
-    val hasAnyTopChrome = showTopTabStrip || showBookmarksBar || primaryPlaying != null
+    val hasAnyTopChrome = showTopTabStrip || showBookmarksBar
     if (!hasAnyTopChrome) return
 
     Column(
@@ -173,85 +171,6 @@ fun TopChromeStack(browser: BrowserState) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                }
-            }
-            Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(palette.hairline))
-        }
-
-        // 3) What's Playing bar ("Sound in other tabs, in one place")
-        if (primaryPlaying != null) {
-            val host = Address.host(primaryPlaying.address ?: "")
-            val spaceName = browser.spaceNameFor(primaryPlaying)
-            val subtitle = if (primaryPlaying.isPlayingMedia) {
-                buildString {
-                    if (host.isNotBlank()) append("$host · ")
-                    append("Space \"$spaceName\"")
-                }
-            } else {
-                "Paused"
-            }
-            val extraCount = playingTabs.size - 1
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.ground)
-                    .clickable { browser.whatsPlayingExpanded = !browser.whatsPlayingExpanded }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MediaArtworkThumb(tab = primaryPlaying, size = 32.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = primaryPlaying.title.ifBlank { primaryPlaying.short },
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (extraCount > 0) {
-                            Spacer(Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(palette.wash)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "+$extraCount",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.muted
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = subtitle,
-                        fontSize = 11.5.sp,
-                        color = palette.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(palette.wash)
-                        .clickable { browser.toggleWhatsPlaying(primaryPlaying) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (primaryPlaying.isPlayingMedia) {
-                        LiveEqualizerBars(color = palette.ink, modifier = Modifier.size(16.dp))
-                    } else {
-                        OutlinedPlayTriangle(color = palette.muted, modifier = Modifier.size(14.dp))
                     }
                 }
             }

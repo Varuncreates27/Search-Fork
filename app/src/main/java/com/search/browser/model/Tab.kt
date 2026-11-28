@@ -27,6 +27,7 @@ data class HistoryNavItem(
 class Tab(
     val id: String = UUID.randomUUID().toString(),
     val isPrivate: Boolean = false,
+    val isGhost: Boolean = false,
     initialUrl: String? = null,
     initialTitle: String = "",
     initialPinned: Boolean = false,
@@ -55,6 +56,8 @@ class Tab(
     var isPlayingMedia by mutableStateOf(false)
     var isPlayingVideo by mutableStateOf(false)
     var mediaPausedByPlayer by mutableStateOf(false)
+    var videoSpeed by mutableFloatStateOf(1f)
+    var videoMuted by mutableStateOf(false)
     var isAsleep by mutableStateOf(false)
 
     var webView: SearchWebView? = null
@@ -68,7 +71,11 @@ class Tab(
         get() = Unread.count(title)
 
     val short: String
-        get() = address?.let { Address.host(it) } ?: if (isPrivate) "Private" else "Search"
+        get() = address?.let { Address.host(it) } ?: when {
+            isGhost -> "Ghost"
+            isPrivate -> "Private"
+            else -> "Search"
+        }
 
     val letter: String
         get() {

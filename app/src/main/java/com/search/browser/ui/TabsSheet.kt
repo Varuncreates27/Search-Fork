@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.search.browser.model.BrowseMode
 import com.search.browser.model.BrowserState
 import com.search.browser.model.PinFolder
 import com.search.browser.model.Space
@@ -105,8 +106,15 @@ fun TabsSheet(
 ) {
     val palette = LocalSearchPalette.current
     val curSpace = browser.activeSpaceId
-    val pinned = browser.tabs.filter { it.isPinned && !it.isPrivate && it.spaceId == curSpace }
-    val loose = browser.tabs.filter { !it.isPinned && it.isPrivate == browser.privateView && (browser.privateView || it.spaceId == curSpace) }
+    val mode = browser.browseMode
+    val isNormalMode = mode == BrowseMode.TABS
+    val isGhostMode = mode == BrowseMode.GHOST
+    val pinned = browser.tabs.filter { it.isPinned && !it.isPrivate && !it.isGhost && it.spaceId == curSpace }
+    val loose = when (mode) {
+        BrowseMode.TABS -> browser.tabs.filter { !it.isPinned && !it.isPrivate && !it.isGhost && it.spaceId == curSpace }
+        BrowseMode.PRIVATE -> browser.tabs.filter { !it.isPinned && it.isPrivate && !it.isGhost }
+        BrowseMode.GHOST -> browser.tabs.filter { !it.isPinned && it.isGhost }
+    }
     val spaceFolders = browser.pinFolders.filter { it.spaceId == curSpace }
     val spaceGroups = browser.tabGroups.filter { it.spaceId == curSpace }
 
@@ -164,8 +172,45 @@ fun TabsSheet(
         ) {
             Spacer(Modifier.height(60.dp))
 
+            // Ghost Mode zero-data status strip
+            if (isGhostMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.wash)
+                        .border(0.75.dp, palette.hairline, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(SearchIcons.Ghost, contentDescription = null, tint = palette.ink, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Ghost Mode · Zero data saved",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.ink,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (loose.isNotEmpty()) {
+                        Text(
+                            text = "Vanish all",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.ground)
+                                .clickable { browser.vanishGhostTabs() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
             // Spaces Bar + Space Colour Picker + Sleeping Tabs count (normal mode)
-            if (!browser.privateView) {
+            if (isNormalMode) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -253,6 +298,23 @@ fun TabsSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text("☾ $asleepCount asleep", fontSize = 12.sp, color = palette.muted)
+                        }
+                    }
+                    // Reading Queue chip (3D page-turn reader)
+                    if (browser.queuedLinks.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.ink)
+                                .clickable {
+                                    browser.showingTabs = false
+                                    browser.queueReaderOpen = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Queue (${browser.queuedLinks.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.ground)
                         }
                     }
                 }
@@ -681,13 +743,18 @@ fun TabsSheet(
                 IconSegmentChip(
                     icon = SearchIcons.Tabs,
                     description = "Tabs",
-                    selected = !browser.privateView
-                ) { browser.privateView = false }
+                    selected = mode == BrowseMode.TABS
+                ) { browser.setBrowseModeSection(BrowseMode.TABS) }
                 IconSegmentChip(
                     icon = SearchIcons.PrivateEye,
                     description = "Private",
-                    selected = browser.privateView
-                ) { browser.privateView = true }
+                    selected = mode == BrowseMode.PRIVATE
+                ) { browser.setBrowseModeSection(BrowseMode.PRIVATE) }
+                IconSegmentChip(
+                    icon = SearchIcons.Ghost,
+                    description = "Ghost Mode",
+                    selected = mode == BrowseMode.GHOST
+                ) { browser.setBrowseModeSection(BrowseMode.GHOST) }
             }
 
             Spacer(Modifier.weight(1f))
@@ -802,19 +869,33 @@ fun TabsSheet(
                         .height(46.dp)
                         .shadow(12.dp, RoundedCornerShape(50), ambientColor = palette.ink.copy(alpha = 0.12f))
                         .searchGlass(palette, RoundedCornerShape(50))
-                        .clickable { browser.newTab(isPrivate = browser.privateView, openField = true) },
+                        .clickable {
+                            browser.newTab(
+                                isPrivate = mode == BrowseMode.PRIVATE,
+                                isGhost = mode == BrowseMode.GHOST,
+                                openField = true
+                            )
+                        },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (browser.privateView) SearchIcons.PrivateEye else Icons.Rounded.Add,
+                        imageVector = when (mode) {
+                            BrowseMode.GHOST -> SearchIcons.Ghost
+                            BrowseMode.PRIVATE -> SearchIcons.PrivateEye
+                            BrowseMode.TABS -> Icons.Rounded.Add
+                        },
                         contentDescription = null,
                         tint = palette.ink,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(7.dp))
                     Text(
-                        text = if (browser.privateView) "New private tab" else "New tab",
+                        text = when (mode) {
+                            BrowseMode.GHOST -> "New ghost tab"
+                            BrowseMode.PRIVATE -> "New private tab"
+                            BrowseMode.TABS -> "New tab"
+                        },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = palette.ink
@@ -988,17 +1069,6 @@ fun TabsSheet(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Open in Split View", modifier = Modifier.weight(1f)) }
-
-                    if (tab.isPlayingVideo) {
-                        TextButton(
-                            onClick = {
-                                browser.floatVideoTab(tab)
-                                browser.showingTabs = false
-                                contextTab = null
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Float video (PiP)", modifier = Modifier.weight(1f)) }
-                    }
 
                     if (!tab.isBlank && tab.id != browser.activeId && !tab.isAsleep) {
                         TextButton(

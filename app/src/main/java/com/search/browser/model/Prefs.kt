@@ -120,7 +120,11 @@ class Prefs(context: Context) {
         private set
     var tabSleep by mutableStateOf(TabSleep.fromId(sp.getString("tabs.sleep", null)))
         private set
-    var floatingVideo by mutableStateOf(sp.getBoolean("media.floating_video", true))
+    var backgroundAudio by mutableStateOf(sp.getBoolean("media.background_audio", true))
+        private set
+    var blockAnnoyances by mutableStateOf(sp.getBoolean("shield.annoyances", true))
+        private set
+    var privateLock by mutableStateOf(sp.getBoolean("privacy.private_lock", true))
         private set
     var autoCheckUpdates by mutableStateOf(sp.getBoolean("updates.auto_check", true))
         private set
@@ -249,8 +253,16 @@ class Prefs(context: Context) {
         tabSleep = v; sp.edit().putString("tabs.sleep", v.id).apply()
     }
 
-    fun updateFloatingVideo(v: Boolean) {
-        floatingVideo = v; sp.edit().putBoolean("media.floating_video", v).apply()
+    fun updateBackgroundAudio(v: Boolean) {
+        backgroundAudio = v; sp.edit().putBoolean("media.background_audio", v).apply()
+    }
+
+    fun updateBlockAnnoyances(v: Boolean) {
+        blockAnnoyances = v; sp.edit().putBoolean("shield.annoyances", v).apply()
+    }
+
+    fun updatePrivateLock(v: Boolean) {
+        privateLock = v; sp.edit().putBoolean("privacy.private_lock", v).apply()
     }
 
     fun updateAutoCheckUpdates(v: Boolean) {

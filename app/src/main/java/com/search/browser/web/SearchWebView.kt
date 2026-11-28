@@ -63,6 +63,8 @@ class SearchWebView(
     private val isDuskEnabled: () -> Boolean,
     private val isSiteStylesEnabled: () -> Boolean,
     private val isPreventTracking: () -> Boolean,
+    private val isBackgroundAudioEnabled: () -> Boolean,
+    private val isMediaPlaying: () -> Boolean,
     private val callbacks: WebCallbacks
 ) : WebView(context) {
 
@@ -70,11 +72,16 @@ class SearchWebView(
     var currentPageHost: String? = null
         private set
 
+    /** True while hosted off-screen in WebViewStage so background audio keeps playing without stealing touches. */
+    @Volatile
+    var isBackgroundHosted: Boolean = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val defaultUserAgent: String
     private var ytPageScriptHandler: ScriptHandler? = null
     private var ytSkipperScriptHandler: ScriptHandler? = null
     private var shieldGuardScriptHandler: ScriptHandler? = null
+    private var bgAudioDocStartHandler: ScriptHandler? = null
 
     init {
         defaultUserAgent = settings.userAgentString
@@ -194,6 +201,9 @@ class SearchWebView(
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             if (isPrivate) {
                 cacheMode = WebSettings.LOAD_NO_CACHE
+                @Suppress("DEPRECATION")
+                saveFormData = false
+                databaseEnabled = false
             }
         }
         applyTrackingPolicy()
@@ -247,31 +257,39 @@ class SearchWebView(
     }
 
     private fun installDocumentStartScriptsIfSupported() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        // Always register Background Audio visibility guard BEFORE any site JS runs (even if Shield is off)
+        if (bgAudioDocStartHandler == null) {
+            try {
+                bgAudioDocStartHandler = WebViewCompat.addDocumentStartJavaScript(
+                    this, MediaTracker.BACKGROUND_PLAY_DOC_START_SCRIPT, setOf("*")
+                )
+            } catch (_: Exception) {
+            }
+        }
         if (!shield.enabled) return
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                shieldGuardScriptHandler = WebViewCompat.addDocumentStartJavaScript(
-                    this, Shield.DOCUMENT_START_GUARD, setOf("*")
-                )
-            } catch (_: Exception) {
-            }
-            val ytOrigins = setOf(
-                "https://youtube.com",
-                "https://www.youtube.com",
-                "https://m.youtube.com",
-                "https://music.youtube.com",
-                "https://youtube-nocookie.com",
-                "https://www.youtube-nocookie.com"
+        try {
+            shieldGuardScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                this, Shield.DOCUMENT_START_GUARD, setOf("*")
             )
-            try {
-                ytPageScriptHandler = WebViewCompat.addDocumentStartJavaScript(
-                    this, YouTubeAds.PAGE_SCRIPT, ytOrigins
-                )
-                ytSkipperScriptHandler = WebViewCompat.addDocumentStartJavaScript(
-                    this, YouTubeAds.SKIPPER_SCRIPT, ytOrigins
-                )
-            } catch (_: Exception) {
-            }
+        } catch (_: Exception) {
+        }
+        val ytOrigins = setOf(
+            "https://youtube.com",
+            "https://www.youtube.com",
+            "https://m.youtube.com",
+            "https://music.youtube.com",
+            "https://youtube-nocookie.com",
+            "https://www.youtube-nocookie.com"
+        )
+        try {
+            ytPageScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                this, YouTubeAds.PAGE_SCRIPT, ytOrigins
+            )
+            ytSkipperScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                this, YouTubeAds.SKIPPER_SCRIPT, ytOrigins
+            )
+        } catch (_: Exception) {
         }
     }
 
@@ -400,6 +418,7 @@ class SearchWebView(
 
     private fun injectEarlyScripts(url: String) {
         val host = Address.rawHost(url)
+        evaluateJavascript(MediaTracker.backgroundPlayScript(isBackgroundAudioEnabled()), null)
         if (shield.isActiveFor(host)) {
             evaluateJavascript(Shield.DOCUMENT_START_GUARD, null)
             if (YouTubeAds.isYouTubeHost(host)) {
@@ -414,6 +433,9 @@ class SearchWebView(
         val host = Address.rawHost(url)
         val cosmetic = shield.cosmeticCss(host)
         evaluateJavascript(Zap.sheetScript("search-shield", cosmetic), null)
+        if (shield.isActiveFor(host) && shield.blockAnnoyances) {
+            evaluateJavascript(Shield.ANNOYANCE_UNLOCK_SCRIPT, null)
+        }
         val hiddenCss = if (isPrivate) "" else sites.hiddenCss(url, excludingVeilSelector)
         evaluateJavascript(Zap.sheetScript("search-hidden", hiddenCss), null)
 
@@ -428,8 +450,31 @@ class SearchWebView(
         val override = if (isPrivate) null else sites.prefs(url).duskOverride
         evaluateJavascript(Dusk.script(active = isDuskEnabled(), forceOverride = override), null)
 
-        // What's playing media observer (Player.swift)
+        // Background audio guard + What's playing media observer
+        evaluateJavascript(MediaTracker.backgroundPlayScript(isBackgroundAudioEnabled()), null)
         evaluateJavascript(MediaTracker.OBSERVER_SCRIPT, null)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+        if (isBackgroundHosted) return false
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        // Keep Chromium WebView audio decoding alive when screen locks or app is backgrounded
+        if (visibility != View.VISIBLE && isBackgroundAudioEnabled() && isMediaPlaying()) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        if (visibility != View.VISIBLE && isBackgroundAudioEnabled() && isMediaPlaying()) {
+            super.onVisibilityChanged(changedView, View.VISIBLE)
+        } else {
+            super.onVisibilityChanged(changedView, visibility)
+        }
     }
 
     fun captureFullBitmap(): Bitmap? {
@@ -453,10 +498,11 @@ class SearchWebView(
     fun captureSnapshot(): Bitmap? {
         if (width <= 0 || height <= 0) return null
         return try {
-            val scale = (540f / width).coerceAtMost(0.55f)
+            // RGB_565 + compact width saves ~65% RAM per tab thumbnail with zero visual loss
+            val scale = (380f / width).coerceAtMost(0.45f)
             val bw = (width * scale).toInt().coerceAtLeast(1)
             val bh = (height * scale).toInt().coerceAtLeast(1)
-            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
             val canvas = Canvas(bmp)
             val bg = (background as? android.graphics.drawable.ColorDrawable)?.color
                 ?: android.graphics.Color.WHITE

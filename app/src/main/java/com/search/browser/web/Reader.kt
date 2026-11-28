@@ -1,12 +1,36 @@
 package com.search.browser.web
 
 /**
- * Exact port of Search-iOS Reader.swift:
- * Prose-density extractor (smallest container holding >= 75% of paragraphs >= 40 chars),
- * lazy image resolution, small icon removal, video iframe preservation, and Search's
- * Georgia serif light & dark stylesheet.
+ * Book Session extractor & renderer:
+ * - Centered bold editorial Headline at top
+ * - Left-aligned Mono Bold subheadings (h2/h3)
+ * - Right-floated compact illustrations like a printed book
+ * - Configurable typography (Serif / Sans / Mono) + Paper / Sepia / True AMOLED Black night mode
+ * - Interactive 4-tint Live Highlights (persisted in DOM for offline saving + Markdown export)
  */
 object Reader {
+
+    fun bookStyleScript(font: String, tint: String, amoled: Boolean): String = """
+        (function(){
+          var root = document.getElementById('office-reader');
+          if (!root) return;
+          document.documentElement.setAttribute('data-book-font', '$font');
+          document.documentElement.setAttribute('data-book-tint', '${if (amoled) "amoled" else tint}');
+        })();
+    """.trimIndent()
+
+    const val EXPORT_HIGHLIGHTS_SCRIPT: String = """
+        (function(){
+          var marks = document.querySelectorAll('#office-reader mark.sb-hl');
+          var out = [];
+          for (var i = 0; i < marks.length; i++) {
+            var t = (marks[i].textContent || '').trim();
+            if (t) out.push(t);
+          }
+          return JSON.stringify(out);
+        })();
+    """
+
     val SCRIPT: String = """
 (function () {
   function letters(el) {
@@ -64,41 +88,58 @@ object Reader {
   var title = (heading && heading.innerText.trim()) || document.title;
 
   var sheet = document.createElement('style');
+  sheet.id = 'search-book-sheet';
   sheet.textContent = [
-    'html,body{background:#fff !important;margin:0 !important;padding:0 !important}',
-    '#office-reader{max-width:38em;margin:0 auto;padding:56px 22px 140px;',
-    'font:400 19px/1.66 ui-serif,Georgia,"Times New Roman",serif;color:#171717;',
-    '-webkit-text-size-adjust:100%}',
-    '#office-reader h1{font:600 30px/1.24 system-ui,-apple-system,sans-serif;',
-    'margin:0 0 8px;letter-spacing:-0.01em}',
-    '#office-reader .office-from{font:400 12px/1 system-ui,sans-serif;color:#a3a3a3;',
-    'margin:0 0 40px;text-transform:uppercase;letter-spacing:.06em}',
-    '#office-reader p{margin:0 0 1.35em}',
+    ':root{--bk-bg:#fbf9f4;--bk-fg:#1a1916;--bk-muted:#7a7469;--bk-rule:#e4ded2;--bk-code:#f1ece2;--bk-font:ui-serif,Georgia,"Times New Roman",serif}',
+    ':root[data-book-font="sans"]{--bk-font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}',
+    ':root[data-book-font="mono"]{--bk-font:ui-monospace,"SF Mono",Menlo,Consolas,monospace}',
+    ':root[data-book-tint="paper"]{--bk-bg:#fbf9f4;--bk-fg:#1a1916;--bk-muted:#7a7469;--bk-rule:#e4ded2;--bk-code:#f1ece2}',
+    ':root[data-book-tint="sepia"]{--bk-bg:#f4ebd9;--bk-fg:#332617;--bk-muted:#7c674c;--bk-rule:#decfa9;--bk-code:#eadcc2}',
+    ':root[data-book-tint="amoled"]{--bk-bg:#000000;--bk-fg:#f5f5f5;--bk-muted:#9a9a9a;--bk-rule:#222222;--bk-code:#141414}',
+    '@media (prefers-color-scheme: dark){:root:not([data-book-tint]){--bk-bg:#161616;--bk-fg:#eceae4;--bk-muted:#949088;--bk-rule:#2d2c29;--bk-code:#232220}}',
+    'html,body{background:var(--bk-bg) !important;color:var(--bk-fg) !important;margin:0 !important;padding:0 !important;transition:background .2s ease,color .2s ease}',
+    '#office-reader{max-width:39em;margin:0 auto;padding:54px 22px 150px;',
+    'font-family:var(--bk-font);font-size:18.5px;line-height:1.72;color:var(--bk-fg);',
+    '-webkit-text-size-adjust:100%;text-align:left}',
+    // Centered bold editorial book headline at top
+    '#office-reader h1{font-family:ui-serif,Georgia,"Times New Roman",serif;font-weight:700;font-size:30px;line-height:1.22;',
+    'text-align:center;margin:0 auto 10px;letter-spacing:-0.015em;color:var(--bk-fg);clear:both}',
+    '#office-reader .office-from{font:600 11px/1.2 ui-monospace,"SF Mono",Menlo,monospace;color:var(--bk-muted);',
+    'text-align:center;margin:0 auto 30px;padding-bottom:18px;border-bottom:1px solid var(--bk-rule);',
+    'text-transform:uppercase;letter-spacing:.12em;max-width:18em}',
+    // Left-aligned Mono Bold subheadings like a technical / editorial book
+    '#office-reader h2,#office-reader h3,#office-reader h4{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;',
+    'font-weight:700;text-align:left;color:var(--bk-fg);clear:both;letter-spacing:-0.01em}',
+    '#office-reader h2{font-size:18px;line-height:1.35;margin:2.1em 0 .65em}',
+    '#office-reader h3,#office-reader h4{font-size:15.5px;line-height:1.35;margin:1.7em 0 .5em}',
+    '#office-reader p{margin:0 0 1.25em;text-indent:0}',
+    '#office-reader p+p{text-indent:1.2em}',
     '#office-reader section,#office-reader [hidden]{display:block !important}',
-    '#office-reader img,#office-reader video,#office-reader iframe{max-width:100%;',
-    'height:auto;border-radius:6px;margin:1.6em 0;display:block}',
+    // Right-aligned compact book illustrations
+    '#office-reader figure{float:right;width:40%;max-width:210px;margin:0.3em 0 1em 1.25em;padding:0;clear:right}',
+    '#office-reader img{float:right;width:40%;max-width:210px;height:auto;border-radius:8px;',
+    'margin:0.3em 0 1em 1.25em;display:block;box-shadow:0 4px 14px rgba(0,0,0,.10)}',
+    '#office-reader figure img{float:none;width:100%;max-width:100%;margin:0}',
+    '#office-reader figcaption{font:400 11.5px/1.4 system-ui,sans-serif;color:var(--bk-muted);margin-top:.45em;text-align:right}',
+    '#office-reader video,#office-reader iframe{max-width:100%;height:auto;border-radius:8px;margin:1.5em 0;display:block;clear:both}',
     '#office-reader iframe{width:100%;aspect-ratio:16/9;height:auto;border:0}',
-    '#office-reader figure{margin:1.8em 0}',
-    '#office-reader figcaption{font:400 13px/1.5 system-ui,sans-serif;',
-    'color:#a3a3a3;margin-top:.6em}',
-    '#office-reader a{color:#171717;text-underline-offset:3px}',
-    '#office-reader h2,#office-reader h3{font:600 20px/1.3 system-ui,sans-serif;',
-    'margin:2em 0 .6em}',
-    '#office-reader pre,#office-reader code{font-family:ui-monospace,monospace;font-size:14px}',
-    '#office-reader pre{background:#f5f5f5;padding:14px;border-radius:8px;overflow:auto}',
-    '#office-reader blockquote{margin:1.6em 0;padding-left:1.2em;',
-    'border-left:2px solid #e8e8e8;color:#555}',
-    '@media (prefers-color-scheme: dark){',
-    'html,body{background:#1c1c1c !important}',
-    '#office-reader,#office-reader a{color:#ededed}',
-    '#office-reader .office-from,#office-reader figcaption{color:#8f8f8f}',
-    '#office-reader pre{background:#2a2a2a}',
-    '#office-reader blockquote{border-left-color:#333;color:#b5b5b5}',
+    '#office-reader a{color:var(--bk-fg);text-underline-offset:3px;text-decoration-color:var(--bk-muted)}',
+    '#office-reader pre,#office-reader code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13.5px}',
+    '#office-reader pre{background:var(--bk-code);padding:14px;border-radius:10px;overflow:auto;clear:both}',
+    '#office-reader blockquote{margin:1.5em 0;padding-left:1.15em;border-left:2.5px solid var(--bk-rule);color:var(--bk-muted);font-style:italic;clear:both}',
+    '#office-reader mark.sb-hl{border-radius:3px;padding:0 2px;color:inherit}',
+    '#office-reader mark.sb-hl[data-c="amber"]{background:rgba(245,184,65,.34)}',
+    '#office-reader mark.sb-hl[data-c="sage"]{background:rgba(82,183,136,.30)}',
+    '#office-reader mark.sb-hl[data-c="lavender"]{background:rgba(155,135,245,.30)}',
+    '#office-reader mark.sb-hl[data-c="rose"]{background:rgba(235,105,135,.28)}',
+    '#sb-hl-bar{position:fixed;z-index:2147483647;display:none;align-items:center;gap:8px;',
+    'padding:7px 11px;border-radius:999px;background:rgba(24,24,27,.92);color:#fff;',
+    'box-shadow:0 10px 28px rgba(0,0,0,.28);backdrop-filter:blur(12px)}',
+    '#sb-hl-bar button{width:22px;height:22px;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);cursor:pointer;padding:0}',
     '#office-reader table,#office-reader thead,#office-reader tbody,#office-reader tr,',
     '#office-reader th,#office-reader td,#office-reader div,#office-reader span,',
     '#office-reader section,#office-reader aside,#office-reader caption,#office-reader li',
-    '{background-color:transparent !important;color:inherit !important;border-color:#3a3a3a !important}',
-    '#office-reader th{background-color:#262626 !important}}'
+    '{background-color:transparent !important;color:inherit !important;border-color:var(--bk-rule) !important}'
   ].join('');
 
   var wrap = document.createElement('div');
@@ -189,6 +230,67 @@ object Reader {
   wrap.insertBefore(from, wrap.firstChild);
   wrap.insertBefore(top, wrap.firstChild);
   document.body.appendChild(wrap);
+
+  // Interactive 4-tint Live Highlights toolbar inside Book Session
+  var bar = document.createElement('div');
+  bar.id = 'sb-hl-bar';
+  var colors = [
+    ['amber', '#f5b841'],
+    ['sage', '#52b788'],
+    ['lavender', '#9b87f5'],
+    ['rose', '#eb6987']
+  ];
+  colors.forEach(function(pair) {
+    var btn = document.createElement('button');
+    btn.style.background = pair[1];
+    btn.setAttribute('aria-label', 'Highlight ' + pair[0]);
+    btn.addEventListener('pointerdown', function(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+      try {
+        var r = sel.getRangeAt(0);
+        var mark = document.createElement('mark');
+        mark.className = 'sb-hl';
+        mark.setAttribute('data-c', pair[0]);
+        mark.appendChild(r.extractContents());
+        r.insertNode(mark);
+        sel.removeAllRanges();
+        bar.style.display = 'none';
+      } catch(_) {}
+    });
+    bar.appendChild(btn);
+  });
+  document.body.appendChild(bar);
+
+  document.addEventListener('selectionchange', function() {
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed || (sel.toString() || '').trim().length < 2) {
+      bar.style.display = 'none';
+      return;
+    }
+    try {
+      var r = sel.getRangeAt(0).getBoundingClientRect();
+      if (r.width < 2 && r.height < 2) { bar.style.display = 'none'; return; }
+      bar.style.display = 'flex';
+      var topY = Math.max(12, r.top - 48);
+      var leftX = Math.max(14, Math.min(window.innerWidth - 150, r.left + r.width / 2 - 64));
+      bar.style.top = topY + 'px';
+      bar.style.left = leftX + 'px';
+    } catch(_) { bar.style.display = 'none'; }
+  });
+
+  // Tap an existing highlight to un-highlight it cleanly
+  wrap.addEventListener('click', function(ev) {
+    var m = ev.target && ev.target.closest ? ev.target.closest('mark.sb-hl') : null;
+    if (m && (!window.getSelection() || window.getSelection().isCollapsed)) {
+      var parent = m.parentNode;
+      while (m.firstChild) parent.insertBefore(m.firstChild, m);
+      parent.removeChild(m);
+    }
+  });
+
   window.scrollTo(0, 0);
   return 'read';
 })();
