@@ -74,6 +74,7 @@ class SearchWebView(
     private val defaultUserAgent: String
     private var ytPageScriptHandler: ScriptHandler? = null
     private var ytSkipperScriptHandler: ScriptHandler? = null
+    private var shieldGuardScriptHandler: ScriptHandler? = null
 
     init {
         defaultUserAgent = settings.userAgentString
@@ -82,6 +83,22 @@ class SearchWebView(
         configureSettings()
         configureClients()
         installDocumentStartScriptsIfSupported()
+
+        addJavascriptInterface(object {
+            @JavascriptInterface
+            fun isBlocked(requestUrl: String, pageUrl: String): Boolean {
+                val host = Address.rawHost(pageUrl) ?: currentPageHost
+                val blocked = shield.shouldBlockRequest(requestUrl, host)
+                if (blocked) shield.recordBlocked()
+                return blocked
+            }
+
+            @JavascriptInterface
+            fun cosmeticCss(pageUrl: String): String {
+                val host = Address.rawHost(pageUrl) ?: currentPageHost
+                return shield.cosmeticCss(host)
+            }
+        }, "SearchShield")
 
         addJavascriptInterface(object {
             @JavascriptInterface
@@ -182,6 +199,14 @@ class SearchWebView(
         applyTrackingPolicy()
     }
 
+    override fun loadUrl(url: String) {
+        if (isPreventTracking() && (url.startsWith("http://") || url.startsWith("https://"))) {
+            super.loadUrl(url, mapOf("Sec-GPC" to "1", "DNT" to "1"))
+        } else {
+            super.loadUrl(url)
+        }
+    }
+
     fun applyTrackingPolicy() {
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -214,14 +239,22 @@ class SearchWebView(
     fun refreshScriptsForShield() {
         ytPageScriptHandler?.remove()
         ytSkipperScriptHandler?.remove()
+        shieldGuardScriptHandler?.remove()
         ytPageScriptHandler = null
         ytSkipperScriptHandler = null
+        shieldGuardScriptHandler = null
         installDocumentStartScriptsIfSupported()
     }
 
     private fun installDocumentStartScriptsIfSupported() {
         if (!shield.enabled) return
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                shieldGuardScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                    this, Shield.DOCUMENT_START_GUARD, setOf("*")
+                )
+            } catch (_: Exception) {
+            }
             val ytOrigins = setOf(
                 "https://youtube.com",
                 "https://www.youtube.com",
@@ -249,10 +282,14 @@ class SearchWebView(
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 val reqUrl = request?.url?.toString() ?: return null
-                // Never block the top-level document navigation itself.
-                if (request.isForMainFrame) return null
+                // Never block the top-level document navigation itself, and sync host early.
+                if (request.isForMainFrame) {
+                    request.url?.host?.lowercase()?.let { currentPageHost = it }
+                    return null
+                }
                 if (shield.shouldBlockRequest(reqUrl, currentPageHost)) {
-                    return shield.emptyBlockedResponse()
+                    shield.recordBlocked()
+                    return shield.blockedResponse()
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -363,9 +400,12 @@ class SearchWebView(
 
     private fun injectEarlyScripts(url: String) {
         val host = Address.rawHost(url)
-        if (shield.isActiveFor(host) && YouTubeAds.isYouTubeHost(host)) {
-            evaluateJavascript(YouTubeAds.PAGE_SCRIPT, null)
-            evaluateJavascript(YouTubeAds.SKIPPER_SCRIPT, null)
+        if (shield.isActiveFor(host)) {
+            evaluateJavascript(Shield.DOCUMENT_START_GUARD, null)
+            if (YouTubeAds.isYouTubeHost(host)) {
+                evaluateJavascript(YouTubeAds.PAGE_SCRIPT, null)
+                evaluateJavascript(YouTubeAds.SKIPPER_SCRIPT, null)
+            }
         }
         injectCosmeticAndVeils(url)
     }

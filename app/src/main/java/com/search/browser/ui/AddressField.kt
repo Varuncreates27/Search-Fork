@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,22 +38,22 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.search.browser.model.Address
 import com.search.browser.model.BrowserState
 
 /**
- * Port of Search-iOS Field.swift:
- * Lifted address pill above keyboard, drag-down to dismiss, inline grey autocomplete ending,
- * Switch-to-tab badges, frecency history matches + live OpenSearch suggestions.
+ * Address & Search overlay:
+ * - Opens blank so you can search immediately
+ * - Shows the current page URL card right above the pill to copy, edit, or re-search
+ * - Shows clickable recommendations (site shortcuts, open tabs, history, live search suggestions)
+ *   above the pill without ever forcibly hijacking Enter/Go
  */
 @Composable
 fun AddressFieldOverlay(
@@ -63,7 +64,9 @@ fun AddressFieldOverlay(
     val allOffers = browser.offers + browser.searches
     val shortcut = browser.matchedShortcut
     val commands = browser.matchedCommands
-    val isPrivate = browser.active?.isPrivate == true
+    val activeTab = browser.active
+    val isPrivate = activeTab?.isPrivate == true
+    val currentUrl = activeTab?.address?.takeIf { it.isNotBlank() }
     val hasPanel = shortcut != null || commands.isNotEmpty() || allOffers.isNotEmpty()
 
     LaunchedEffect(Unit) {
@@ -93,7 +96,61 @@ fun AddressFieldOverlay(
                 },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Suggestions, Site Shortcuts & Address Bar Commands card (above the pill)
+            // Current page URL card above the blank search pill (tap to edit/re-search, icon to copy)
+            if (browser.typed.isEmpty() && currentUrl != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(14.dp, RoundedCornerShape(20.dp), ambientColor = palette.ink.copy(alpha = 0.12f))
+                        .searchGlass(palette, RoundedCornerShape(20.dp))
+                        .clickable { browser.onTypedChanged(currentUrl) }
+                        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TabMark(
+                        icon = activeTab?.icon,
+                        letter = activeTab?.letter ?: "S",
+                        size = 18.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        val pageTitle = activeTab?.title?.takeIf { it.isNotBlank() } ?: Address.host(currentUrl)
+                        Text(
+                            text = pageTitle,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = Address.pretty(currentUrl),
+                            fontSize = 12.sp,
+                            color = palette.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(palette.wash)
+                            .clickable { browser.copyUrl(currentUrl) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SearchIcons.Link,
+                            contentDescription = "Copy URL",
+                            tint = palette.ink,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            // Recommendations card above the search pill (site shortcuts, commands, tabs/history, search suggestions)
             if (hasPanel) {
                 Column(
                     modifier = Modifier
@@ -103,7 +160,7 @@ fun AddressFieldOverlay(
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Site shortcut chip ("Search YouTube for ...")
+                    // Optional site shortcut recommendation ("Search Claude for ...") — tap to use, never forced on Go
                     if (shortcut != null) {
                         val (site, query) = shortcut
                         Row(
@@ -111,7 +168,6 @@ fun AddressFieldOverlay(
                                 .fillMaxWidth()
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(palette.wash)
                                 .clickable {
                                     site.urlFor(query)?.let { browser.navigateCurrent(it) }
                                 }
@@ -136,6 +192,7 @@ fun AddressFieldOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            Text("Site", fontSize = 11.5.sp, color = palette.muted)
                         }
                     }
 
@@ -146,7 +203,7 @@ fun AddressFieldOverlay(
                                 .fillMaxWidth()
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (shortcut == null && browser.typed.startsWith(">")) palette.wash else Color.Transparent)
+                                .background(if (browser.typed.startsWith(">") || browser.typed.startsWith("/")) palette.wash else Color.Transparent)
                                 .clickable { browser.runCommand(cmd) }
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -164,13 +221,12 @@ fun AddressFieldOverlay(
                         }
                     }
 
-                    allOffers.forEachIndexed { index, offer ->
+                    allOffers.forEach { offer ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (index == 0) palette.wash else Color.Transparent)
                                 .clickable { browser.takeSuggestion(offer) }
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -187,7 +243,7 @@ fun AddressFieldOverlay(
                             Text(
                                 text = offer.key,
                                 fontSize = 15.sp,
-                                fontWeight = if (index == 0) FontWeight.Medium else FontWeight.Normal,
+                                fontWeight = FontWeight.Normal,
                                 color = palette.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -237,7 +293,7 @@ fun AddressFieldOverlay(
                 }
             }
 
-            // The lifted Liquid Glass address input capsule (ios-tour-v3)
+            // Lifted Liquid Glass address input capsule (opens blank for instant search)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -256,22 +312,9 @@ fun AddressFieldOverlay(
                         Text(
                             text = if (isPrivate) "Private: search or enter an address" else "Search or enter an address",
                             fontSize = 16.sp,
-                            color = palette.ink.copy(alpha = 0.32f),
+                            color = palette.ink.copy(alpha = 0.36f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    // Inline grey completion preview
-                    val end = browser.ending
-                    if (end != null && browser.typed.isNotEmpty()) {
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = Color.Transparent)) { append(browser.typed) }
-                                withStyle(SpanStyle(color = palette.ink.copy(alpha = 0.4f))) { append(end) }
-                            },
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            softWrap = false
                         )
                     }
                     BasicTextField(

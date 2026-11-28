@@ -328,14 +328,31 @@ fun SettingsSheet(
                         }
 
                         SettingsSection.PRIVACY -> {
+                            val listStatus = when {
+                                browser.shield.syncingLists -> "Updating…"
+                                browser.shield.liveListActive -> "${browser.shield.ruleCount} live rules"
+                                else -> "${browser.shield.ruleCount} built-in rules"
+                            }
                             SettingsGroup(
-                                footer = "Blocks ad/tracker domains, YouTube ads, Reddit promoted posts, and third-party cross-site cookies. Copied links strip tracking parameters automatically."
+                                footer = "Built-in Peter Lowe + uBlock + AdGuard + HaGeZi core auto-syncs HaGeZi Multi-Light (~86,000+ rules) on-device with zero VPN overhead. For system-wide DNS blocking, set Android Private DNS to dns.adguard-dns.com."
                             ) {
                                 SettingsToggleRow(
                                     title = "Block ads and trackers",
                                     checked = prefs.shield,
                                     onCheckedChange = { browser.updateShieldGlobal(it) }
                                 )
+                                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Ads & trackers blocked", fontSize = 15.sp, color = palette.ink, modifier = Modifier.weight(1f))
+                                    Text("${browser.shield.blockedCount}", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = palette.muted)
+                                }
+                                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
+                                SettingsValueRow("Filter lists", listStatus) {
+                                    browser.shield.syncLiveLists()
+                                }
                                 HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
                                 SettingsToggleRow(
                                     title = "Prevent cross-site tracking",
@@ -348,6 +365,16 @@ fun SettingsSheet(
                                     checked = prefs.tryHttpsFirst,
                                     onCheckedChange = { prefs.updateTryHttpsFirst(it) }
                                 )
+                                HorizontalDivider(color = palette.hairline, modifier = Modifier.padding(start = 16.dp))
+                                SettingsValueRow("Private DNS (System)", "dns.adguard-dns.com") {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                                    } catch (_: Exception) {
+                                        try {
+                                            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                        } catch (_: Exception) {}
+                                    }
+                                }
                             }
                         }
 

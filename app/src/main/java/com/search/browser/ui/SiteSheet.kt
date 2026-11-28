@@ -149,7 +149,14 @@ fun SiteSheet(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Block ads", fontSize = 15.sp, color = palette.ink, modifier = Modifier.weight(1f))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Block ads & trackers", fontSize = 15.sp, color = palette.ink)
+                            Text(
+                                if (blockingHere) "${browser.shield.blockedCount} blocked · ${browser.shield.ruleCount} rules" else "Paused on this site",
+                                fontSize = 12.sp,
+                                color = palette.muted
+                            )
+                        }
                         Switch(
                             checked = blockingHere,
                             onCheckedChange = { browser.toggleShieldForSite(tab) }

@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,9 +48,10 @@ import com.search.browser.model.BrowserState
 import com.search.browser.model.PeekState
 
 /**
- * "Peek at a link" modeled on render-peek-light:
- * Bright, airy vibrancy-blurred backdrop, clean [favicon] Title line above the live scrollable
- * preview card, and compact left-aligned floating glass 4-row menu beneath it.
+ * Minimal floating "Peek at a link" preview:
+ * Compact centered card with generous breathing room from the top bar,
+ * clean [favicon] Title bar sitting directly over the smaller preview,
+ * and a sleek 4-row floating action menu beneath it.
  */
 @Composable
 fun PeekOverlay(
@@ -67,17 +70,17 @@ fun PeekOverlay(
             .clickable { browser.dropPeek() }
             .then(if (!browser.prefs.showStatusBar) Modifier.statusBarsPadding() else Modifier)
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        contentAlignment = Alignment.TopCenter
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 500.dp)
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .clickable(enabled = false, onClick = {}),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Clean [favicon] Title header line above the preview card (matching render-peek-light)
+            // Minimal [favicon] Title header resting neatly right above the preview card
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -88,7 +91,7 @@ fun PeekOverlay(
                 if (tab.canGoBack) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
                             .searchGlass(palette, CircleShape)
                             .clickable { wv.goBack() },
@@ -98,34 +101,34 @@ fun PeekOverlay(
                             SearchIcons.ChevronLeft,
                             contentDescription = "Back",
                             tint = palette.ink,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                 }
                 if (tab.loading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(13.dp),
                         strokeWidth = 1.6.dp,
                         color = palette.muted
                     )
                 } else {
-                    TabMark(icon = tab.icon, letter = tab.letter, size = 16.dp)
+                    TabMark(icon = tab.icon, letter = tab.letter, size = 15.dp)
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
                 Text(
                     text = tab.title.ifBlank { host.ifBlank { "Peek" } },
-                    fontSize = 13.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(24.dp)
                         .clip(CircleShape)
                         .searchGlass(palette, CircleShape)
                         .clickable { browser.dropPeek() },
@@ -135,20 +138,21 @@ fun PeekOverlay(
                         Icons.Rounded.Close,
                         contentDescription = "Close Peek",
                         tint = palette.ink,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
 
-            // Rounded live scrollable preview card
+            // Compact, minimal floating scrollable preview card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .shadow(22.dp, RoundedCornerShape(24.dp), ambientColor = palette.ink.copy(alpha = 0.16f))
-                    .clip(RoundedCornerShape(24.dp))
+                    .fillMaxHeight(0.54f)
+                    .heightIn(min = 260.dp, max = 440.dp)
+                    .shadow(20.dp, RoundedCornerShape(22.dp), ambientColor = palette.ink.copy(alpha = 0.16f))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(palette.ground)
-                    .border(0.75.dp, palette.hairline, RoundedCornerShape(24.dp))
+                    .border(0.75.dp, palette.hairline, RoundedCornerShape(22.dp))
             ) {
                 if (tab.loading) {
                     LinearProgressIndicator(
@@ -190,12 +194,12 @@ fun PeekOverlay(
                 )
             }
 
-            // Left-aligned floating Liquid Glass 4-row action card (matching render-peek-light)
+            // Compact left-aligned floating Liquid Glass 4-row action card
             Column(
                 modifier = Modifier
-                    .widthIn(min = 230.dp, max = 276.dp)
-                    .shadow(18.dp, RoundedCornerShape(20.dp), ambientColor = palette.ink.copy(alpha = 0.14f))
-                    .liquidGlass(palette, RoundedCornerShape(20.dp), strongTint = true)
+                    .widthIn(min = 210.dp, max = 250.dp)
+                    .shadow(16.dp, RoundedCornerShape(18.dp), ambientColor = palette.ink.copy(alpha = 0.14f))
+                    .liquidGlass(palette, RoundedCornerShape(18.dp), strongTint = true)
             ) {
                 PeekActionRow("Open in New Tab", Icons.Rounded.Add) {
                     browser.keepPeek(behind = false)
@@ -230,12 +234,12 @@ private fun PeekActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(40.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, fontSize = 14.5.sp, color = palette.ink, modifier = Modifier.weight(1f))
-        Icon(icon, contentDescription = null, tint = palette.ink, modifier = Modifier.size(17.dp))
+        Text(title, fontSize = 14.sp, color = palette.ink, modifier = Modifier.weight(1f))
+        Icon(icon, contentDescription = null, tint = palette.ink, modifier = Modifier.size(16.dp))
     }
 }

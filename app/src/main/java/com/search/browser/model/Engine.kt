@@ -15,17 +15,19 @@ import java.net.URLEncoder
  */
 enum class Engine(val id: String, val title: String) {
     GOOGLE("google", "Google"),
+    GOOGLE_WEB("google_web", "Google Web (No AI)"),
     DUCKDUCKGO("duckduckgo", "DuckDuckGo"),
-    BING("bing", "Bing"),
-    ECOSIA("ecosia", "Ecosia"),
-    STARTPAGE("startpage", "Startpage"),
-    KAGI("kagi", "Kagi"),
     BRAVE("brave", "Brave Search"),
+    STARTPAGE("startpage", "Startpage"),
     QWANT("qwant", "Qwant"),
+    KAGI("kagi", "Kagi"),
+    ECOSIA("ecosia", "Ecosia"),
+    BING("bing", "Bing"),
     CUSTOM("custom", "Custom");
 
     fun template(custom: String): String = when (this) {
         GOOGLE -> "https://www.google.com/search?q=%s"
+        GOOGLE_WEB -> "https://www.google.com/search?udm=14&q=%s"
         DUCKDUCKGO -> "https://duckduckgo.com/?q=%s"
         BING -> "https://www.bing.com/search?q=%s"
         ECOSIA -> "https://www.ecosia.org/search?q=%s"
@@ -48,7 +50,7 @@ enum class Engine(val id: String, val title: String) {
         if (this == CUSTOM) return null
         val q = URLEncoder.encode(words, "UTF-8")
         val base = when (this) {
-            GOOGLE -> "https://suggestqueries.google.com/complete/search?client=firefox&q="
+            GOOGLE, GOOGLE_WEB -> "https://suggestqueries.google.com/complete/search?client=firefox&q="
             DUCKDUCKGO -> "https://duckduckgo.com/ac/?type=list&q="
             BING -> "https://api.bing.com/osjson.aspx?query="
             ECOSIA -> "https://ac.ecosia.org/autocomplete?type=list&q="

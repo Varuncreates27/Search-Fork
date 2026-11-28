@@ -6,12 +6,12 @@
 
 **An ultra-lightweight, utility-first Android browser — engineered for speed, minimal storage, and desktop-class tools.**
 
-Built-in ad & YouTube ad blocking, Spaces, 4 tab layouts, automatic tab sleeping, live RSS folders, Element Zapper, per-site Custom CSS, Reader & Markdown mode, Link Peek, Split View, and Incognito Private Tabs — packed into a **1.35 MB** APK (`2.60 MB` on disk) that stays 100% local on your device.
+Built-in universal ad & YouTube ad blocking (11,370 built-in upstream domains + live HaGeZi Multi-Light filter sync to ~86,000+ rules), Spaces, 4 tab layouts, automatic tab sleeping, live RSS folders, Element Zapper, per-site Custom CSS, Reader & Markdown mode, Link Peek, Split View, and Incognito Private Tabs — packed into a **1.39 MB** APK (`2.55 MB` on disk) that stays 100% local on your device.
 
 [![Platform](https://img.shields.io/badge/Android-8.0%2B_(API_26%E2%80%9335)-111111?style=flat-square&logo=android&logoColor=white)](https://github.com/Varuncreates27/Search-Fork/releases)
-[![Version](https://img.shields.io/badge/Version-1.0.1-111111?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
-[![APK Size](https://img.shields.io/badge/R8_APK-1.35_MB-5B4B9E?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
-[![Extracted](https://img.shields.io/badge/On_Disk-2.60_MB-333333?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.2-111111?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
+[![APK Size](https://img.shields.io/badge/R8_APK-1.39_MB-5B4B9E?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
+[![Extracted](https://img.shields.io/badge/On_Disk-2.55_MB-333333?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Varuncreates27/Search-Fork/build-apk.yml?branch=main&label=R8%20Release%20APK&style=flat-square)](https://github.com/Varuncreates27/Search-Fork/actions)
 [![License](https://img.shields.io/badge/License-MIT-111111?style=flat-square)](LICENSE)
 [![Vibecoded](https://img.shields.io/badge/Built-Vibecoded_Open_Source-555555?style=flat-square)](#disclaimer--credits)
@@ -29,7 +29,7 @@ Built-in ad & YouTube ad blocking, Spaces, 4 tab layouts, automatic tab sleeping
 
 ## Built for efficiency and control
 
-**Full desktop-grade browsing utilities in a 1.35 MB footprint — reachable from a single bottom command pill.**
+**Full desktop-grade browsing utilities in a 1.39 MB footprint — reachable from a single bottom command pill.**
 
 <table>
   <tr>
@@ -64,8 +64,8 @@ Built-in ad & YouTube ad blocking, Spaces, 4 tab layouts, automatic tab sleeping
 
 | Capability | What it delivers |
 | :--- | :--- |
-| **Ultra-lightweight footprint** | Reuses Android's system WebView with zero bundled Chromium/Gecko binaries and zero AppCompat bloat — **1.35 MB** R8 release APK, **2.60 MB** total extracted on disk (`24` files, `extractNativeLibs="false"`), and **~85 MB** resting RAM. |
-| **Native ad & tracker Shield** | Network-level third-party ad/tracker blocking, cosmetic element hiding, dual-script YouTube ad & Shorts skipper, Reddit promoted-post filtering, cross-site cookie blocking, HTTPS-first upgrades, and automatic tracking-parameter stripping on copy/share. Per-site toggle in one tap. |
+| **Ultra-lightweight footprint** | Reuses Android's system WebView with zero bundled Chromium/Gecko binaries and zero AppCompat bloat — **1.39 MB** R8 release APK, **2.55 MB** total extracted on disk (`25` files, `extractNativeLibs="false"`), and **~85 MB** resting RAM. |
+| **Universal ad & tracker Shield** | Powered by real open-source filter lists: **11,370** built-in upstream domains (`69 KB` compressed) plus automatic/1-tap live **HaGeZi Multi-Light** sync on-device (`~86,000+` rules, zero APK bloat), EasyList/EasyPrivacy path & cosmetic hiding, document-start JS network/popup guards, `Sec-GPC`/`DNT` headers, dual-script YouTube ad & Shorts skipper, Reddit promoted-post filtering, cross-site cookie blocking, HTTPS-first upgrades, and tracking-parameter stripping. Per-site toggle in one tap. |
 | **Spaces, Tab Sleeping & 4 Layouts** | Organize workflows across color-coded Spaces, Pinned tabs, Pin Folders, Live RSS/Atom Folders, Collapsible Tab Groups, Split View, automatic/manual tab sleeping to reclaim RAM, and **4 tab layouts** (**Grid**, **Deck**, **Page**, **List**) plus a collapsible vertical Sidebar (full or icons-only). |
 | **Built-in page power tools** | Native Reader mode + Markdown view, interactive **Element Zapper** with persistent per-site CSS veils, per-domain **Custom CSS** editor, Dusk dark-page shader, full-page capture, per-site zoom, translation, and in-page Find — zero extensions required. |
 | **In-place Link Peek** | Long-press any text, image, or card link to read and interact with the destination page directly over your current tab — open behind, copy, or dismiss without creating tab clutter. |
@@ -104,8 +104,8 @@ Built-in ad & YouTube ad blocking, Spaces, 4 tab layouts, automatic tab sleeping
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Engine** | **WebView** | Chromium | Chromium | Gecko | Chromium | Chromium | Chromium |
 | **Engine already in Android** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **APK size (R8 release)** | **1.35 MB** | ~260 MB | ~275 MB | ~105 MB | ~130 MB | ~95 MB | ~175 MB |
-| **Extracted size (on disk)** | **2.60 MB** | ~520 MB | ~540 MB | ~260 MB | ~340 MB | ~230 MB | ~450 MB |
+| **APK size (R8 release)** | **1.39 MB** | ~260 MB | ~275 MB | ~105 MB | ~130 MB | ~95 MB | ~175 MB |
+| **Extracted size (on disk)** | **2.55 MB** | ~520 MB | ~540 MB | ~260 MB | ~340 MB | ~230 MB | ~450 MB |
 | **Memory at rest** | **~85 MB** | ~240 MB | ~260 MB | ~210 MB | ~200 MB | ~180 MB | ~290 MB |
 | **Auto-sleep tabs & live RSS** | ✅ Auto-sleep + RSS | ❌ | ❌ | ❌ | ❌ | ❌ | 🟡 |
 | **Spaces & tab organization** | ✅ Custom colors | ❌ | ❌ | ❌ | ❌ | ❌ | 🟡 |
@@ -127,7 +127,7 @@ Built-in ad & YouTube ad blocking, Spaces, 4 tab layouts, automatic tab sleeping
 
 ## Download
 
-- **Latest Release APK (`1.35 MB` R8 release / `2.60 MB` extracted):** Download `Search-v1.0.1.apk` directly from the [**Releases**](https://github.com/Varuncreates27/Search-Fork/releases) page.
+- **Latest Release APK (`1.39 MB` R8 release / `2.55 MB` extracted):** Download `Search-v1.0.2.apk` directly from the [**Releases**](https://github.com/Varuncreates27/Search-Fork/releases) page.
 - **Automated Cloud Builds:** Every commit to `main` builds a shrunk, R8-optimized `Search.apk` via [**GitHub Actions**](https://github.com/Varuncreates27/Search-Fork/actions).
 
 ---
@@ -205,9 +205,9 @@ app/src/main/java/com/search/browser/
 | :--- | :--- |
 | **App Name** | Search |
 | **Package ID** | `com.search.browser` |
-| **Version** | `1.0.1` (`versionCode = 2`) |
-| **Release APK Size** | `1.35 MB` (R8 full-mode + resource shrinking, 24 files) |
-| **Extracted Size** | `2.60 MB` (`extractNativeLibs="false"`, zero duplicated `.so` libs) |
+| **Version** | `1.0.2` (`versionCode = 3`) |
+| **Release APK Size** | `1.39 MB` (R8 full-mode + resource shrinking, 25 files) |
+| **Extracted Size** | `2.55 MB` (`extractNativeLibs="false"`, zero duplicated `.so` libs) |
 | **Minimum Android** | Android 8.0 Oreo (`minSdk = 26`) |
 | **Target / Compile SDK** | Android 15 (`targetSdk = 35`) |
 | **Supported ABIs** | Universal (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) |
@@ -224,7 +224,7 @@ app/src/main/java/com/search/browser/
 - **Gradle 8.11.1+**
 
 ```bash
-# R8-minified & resource-shrunk release APK (1.35 MB)
+# R8-minified & resource-shrunk release APK (1.39 MB)
 gradle assembleRelease
 
 # Fast unminified release APK (for quick local testing)
@@ -233,7 +233,7 @@ gradle assembleFastRelease
 
 ### Automated R8 Builds via GitHub Actions
 
-`.github/workflows/build-apk.yml` automatically compiles the **R8-minified, resource-shrunk `assembleRelease` APK** (`1.35 MB`) on every push to `main`, pull request, or manual **Run workflow** dispatch — cutting the APK size by ~79% compared to unminified builds.
+`.github/workflows/build-apk.yml` automatically compiles the **R8-minified, resource-shrunk `assembleRelease` APK** (`1.39 MB`) on every push to `main`, pull request, or manual **Run workflow** dispatch — cutting the APK size by ~79% compared to unminified builds.
 
 ---
 

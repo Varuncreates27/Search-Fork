@@ -102,8 +102,6 @@ class BrowserState(
         private set
     var matchedShortcut by mutableStateOf<Pair<SearchSite, String>?>(null)
         private set
-    var ending by mutableStateOf<String?>(null)
-        private set
 
     val shouldKeepAwake: Boolean
         get() {
@@ -807,7 +805,6 @@ class BrowserState(
             searches = emptyList()
             matchedCommands = emptyList()
             matchedShortcut = null
-            ending = null
             editing = true
         }
         syncWebViewPauseStates()
@@ -1008,11 +1005,11 @@ class BrowserState(
     // --- Address editing, Site Shortcuts & Commands ---
 
     fun startEditing() {
-        val cur = active
-        typed = cur?.address ?: ""
+        // Open blank so user can search immediately; current page URL shows in a card right above the pill
+        typed = ""
         unfoldPill()
         editing = true
-        updateSuggestions(typed)
+        updateSuggestions("")
     }
 
     fun dismissEditing() {
@@ -1021,7 +1018,6 @@ class BrowserState(
         searches = emptyList()
         matchedCommands = emptyList()
         matchedShortcut = null
-        ending = null
     }
 
     fun onTypedChanged(next: String) {
@@ -1036,7 +1032,6 @@ class BrowserState(
             searches = emptyList()
             matchedCommands = emptyList()
             matchedShortcut = null
-            ending = null
             suggestJob?.cancel()
             return
         }
@@ -1065,12 +1060,9 @@ class BrowserState(
         }
 
         offers = local.take(4)
-        ending = if (matchedShortcut == null && !trimmed.startsWith(">")) {
-            history.completion(trimmed, offers)
-        } else null
 
         suggestJob?.cancel()
-        if (prefs.engineSuggestions && !isPriv && matchedShortcut == null &&
+        if (prefs.engineSuggestions && !isPriv &&
             !trimmed.startsWith(">") && !trimmed.startsWith("/") &&
             Address.urlFromTyped(trimmed) == null && trimmed.length >= 2
         ) {
@@ -1097,23 +1089,9 @@ class BrowserState(
             return
         }
 
-        // 2) Site search shortcut ("yt cats", "gh compose", "wiki mars")
-        val shortcut = matchedShortcut
-        if (shortcut != null) {
-            val dest = shortcut.first.urlFor(shortcut.second)
-            if (dest != null) {
-                navigateCurrent(dest)
-                return
-            }
-        }
-
-        // 3) Inline autocomplete
-        val top = offers.firstOrNull()
-        if (ending != null && top != null) {
-            takeSuggestion(top)
-            return
-        }
-
+        // 2) Always respect what the user actually typed: URL goes to URL, words search the engine.
+        //    Site shortcuts (e.g. "claude ...") and history matches remain clickable recommendations
+        //    above the search pill instead of forcibly redirecting the user.
         val dest = Address.destination(trimmed, prefs.searchTemplate) ?: return
         navigateCurrent(dest)
     }
@@ -1168,7 +1146,6 @@ class BrowserState(
         searches = emptyList()
         matchedCommands = emptyList()
         matchedShortcut = null
-        ending = null
         unfoldPill()
         scheduleSessionSave()
     }
