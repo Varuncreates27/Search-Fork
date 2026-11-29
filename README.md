@@ -42,7 +42,7 @@ Built-in universal ad & YouTube ad blocking (11,370 built-in upstream domains + 
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/03-sidebar.jpg" alt="03 — Compact Navigation: Vertical workflow, zero wasted space" width="100%" />
+      <img src="docs/assets/03-sidebar.jpg" alt="03 — Background Audio & Sidebar: What's Playing & compact navigation" width="100%" />
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/04-peek.jpg" alt="04 — Context Preservation: Inspect any link without tab sprawl" width="100%" />
@@ -54,6 +54,14 @@ Built-in universal ad & YouTube ad blocking (11,370 built-in upstream domains + 
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/06-sheets.jpg" alt="06 — Local Utility Suite: Self-contained, zero telemetry" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/07-book-session.jpg" alt="07 — Book Session & True AMOLED: Read the web like a real book" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/08-ghost-mode.jpg" alt="08 — Three-Tier Privacy: Tabs, Biometric Vault, and Ghost Mode" width="100%" />
     </td>
   </tr>
 </table>
