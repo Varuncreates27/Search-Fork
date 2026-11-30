@@ -594,6 +594,23 @@ private fun SearchRoot(
                 browser.downloadsOpen ||
                 browser.bookmarksOpen ||
                 browser.settingsOpen
+            val anyOverlayBlockingPill = browser.editing ||
+                browser.showingTabs ||
+                browser.holding ||
+                browser.zapping != null ||
+                browser.finding ||
+                browser.phoneSidebarOpen ||
+                anyGlassSheetOpen ||
+                browser.peek != null ||
+                browser.bookDownloadOpen ||
+                browser.videoAssistantOpen ||
+                browser.queueReaderOpen ||
+                browser.fullscreenView != null
+            LaunchedEffect(anyOverlayBlockingPill, activeTab?.id, activeTab?.isBlank) {
+                if (!anyOverlayBlockingPill && activeTab?.isBlank == false && !browser.pillFolded) {
+                    browser.scheduleAutoFoldPill(2500L)
+                }
+            }
             val subtleOverlayActive = browser.prefs.glass && !peekBlurActive &&
                 (browser.editing || browser.holding || (!isRoomy && browser.phoneSidebarOpen) || browser.whatsPlayingExpanded || anyGlassSheetOpen)
             val backdropTargetDp = when {
@@ -608,6 +625,7 @@ private fun SearchRoot(
             )
             val backdropBlurPx = with(density) { backdropBlurDp.toPx() }
 
+            val tabsBackdrop = rememberLiquidBackdropState()
             val glassRefreshKey = remember(
                 browser.backdropFrameTick,
                 activeTab?.id,
@@ -619,7 +637,17 @@ private fun SearchRoot(
                 browser.holding,
                 browser.editing,
                 browser.showingTabs,
-                palette.isDark
+                browser.settingsOpen,
+                browser.bookmarksOpen,
+                browser.historyOpen,
+                browser.downloadsOpen,
+                browser.siteSheetOpen,
+                browser.prefs.look,
+                browser.prefs.monochromeAmoled,
+                browser.prefs.spaceColourEnabled,
+                browser.activeSpace.colourIndex,
+                palette.isDark,
+                palette.ground
             ) {
                 var h = browser.backdropFrameTick
                 h = 31 * h + (activeTab?.id?.hashCode() ?: 0)
@@ -631,8 +659,16 @@ private fun SearchRoot(
                 h = 31 * h + (if (browser.holding) 32 else 0)
                 h = 31 * h + (if (browser.editing) 64 else 0)
                 h = 31 * h + (if (browser.showingTabs) 128 else 0)
-                h = 31 * h + (if (palette.isDark) 256 else 0)
-                h
+                h = 31 * h + (if (browser.settingsOpen) 256 else 0)
+                h = 31 * h + (if (browser.bookmarksOpen) 512 else 0)
+                h = 31 * h + (if (browser.historyOpen) 1024 else 0)
+                h = 31 * h + (if (browser.downloadsOpen) 2048 else 0)
+                h = 31 * h + (if (browser.siteSheetOpen) 4096 else 0)
+                h = 31 * h + browser.prefs.look.ordinal
+                h = 31 * h + (if (browser.prefs.monochromeAmoled) 8192 else 0)
+                h = 31 * h + browser.activeSpace.colourIndex
+                h = 31 * h + palette.ground.hashCode()
+                h and 0x7FFFFFFF
             }
 
             CompositionLocalProvider(LocalLiquidBackdrop provides pageBackdrop) {
@@ -844,7 +880,7 @@ private fun SearchRoot(
                     enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + scaleIn(spring(Spring.DampingRatioNoBouncy, 480f), initialScale = 0.96f),
                     exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) + scaleOut(tween(120), targetScale = 0.97f)
                 ) {
-                    TabsSheet(browser = browser)
+                    TabsSheet(browser = browser, tabsBackdrop = tabsBackdrop)
                 }
 
                 // Link Peek / Little Window Live Preview Card
@@ -1185,7 +1221,9 @@ private fun SearchRoot(
                     }
                 }
 
-                // Liquid Glass Bottom Sheets (live 18dp vibrancy blur inside LocalLiquidBackdrop!)
+                // Liquid Glass Bottom Sheets (real-time blur of TabsSheet when opened from Tabs, else live page!)
+                val sheetBackdrop = if (browser.showingTabs) tabsBackdrop else pageBackdrop
+                CompositionLocalProvider(LocalLiquidBackdrop provides sheetBackdrop) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = browser.siteSheetOpen && activeTab != null,
                     enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) + slideInVertically(spring(Spring.DampingRatioNoBouncy, 500f)) { it / 3 },
@@ -1237,6 +1275,7 @@ private fun SearchRoot(
                         onPickWallImage = onPickWallImage,
                         onDismiss = { browser.settingsOpen = false }
                     )
+                }
                 }
 
                 // Toast pill at top

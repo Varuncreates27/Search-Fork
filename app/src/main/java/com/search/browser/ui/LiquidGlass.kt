@@ -161,7 +161,7 @@ fun Modifier.liquidBackdropSource(
     state: LiquidBackdropState,
     isDark: Boolean,
     blurRadius: Dp = 15.dp,
-    refreshKey: Int = 0,
+    refreshKey: Int = -1,
     backdropColor: Color = Color.Unspecified
 ): Modifier = composed {
     val glassEnabled = LocalGlassEnabled.current
@@ -175,9 +175,11 @@ fun Modifier.liquidBackdropSource(
         }
     }
 
-    var lastBlurredFrame by remember { mutableIntStateOf(-1) }
+    var lastBlurredFrame by remember { mutableIntStateOf(Int.MIN_VALUE) }
     var lastBlurredW by remember { mutableIntStateOf(0) }
     var lastBlurredH by remember { mutableIntStateOf(0) }
+    var lastBlurredEffect by remember { mutableStateOf<androidx.compose.ui.graphics.RenderEffect?>(null) }
+    var lastBlurredColor by remember { mutableStateOf(Color.Unspecified) }
 
     this
         .onGloballyPositioned { coords ->
@@ -192,12 +194,15 @@ fun Modifier.liquidBackdropSource(
             }
             val iw = size.width.toInt()
             val ih = size.height.toInt()
-            val needsBlurRefresh = !state.hasCapturedFrame ||
+            val alwaysLive = frame < 0
+            val inputsChanged = !state.hasCapturedFrame ||
                 lastBlurredFrame != frame ||
                 lastBlurredW != iw ||
-                lastBlurredH != ih
+                lastBlurredH != ih ||
+                lastBlurredEffect !== composeEffect ||
+                lastBlurredColor != backdropColor
 
-            if (needsBlurRefresh) {
+            if (alwaysLive || inputsChanged) {
                 state.sourceLayer.record {
                     if (backdropColor != Color.Unspecified) {
                         drawRect(color = backdropColor)
@@ -214,11 +219,13 @@ fun Modifier.liquidBackdropSource(
                 lastBlurredFrame = frame
                 lastBlurredW = iw
                 lastBlurredH = ih
-                if (state.frameVersion != frame) {
-                    state.frameVersion = frame
+                lastBlurredEffect = composeEffect
+                lastBlurredColor = backdropColor
+                if (inputsChanged) {
+                    state.frameVersion++
                 }
             } else {
-                // Skip redundant offscreen GPU blur pass on idle frames (~90% less GPU work on low-end GPUs!)
+                // Skip redundant offscreen GPU blur pass on static idle frames
                 drawContent()
             }
         }

@@ -156,9 +156,11 @@ fun PillBar(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 browser.navigateBackOrCloseChild(tab)
+                                browser.scheduleAutoFoldPill(2500L)
                             },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                browser.cancelAutoFoldPill()
                                 browser.holding = true
                             }
                         ),
@@ -193,6 +195,7 @@ fun PillBar(
                         var axis = 0
                         detectDragGestures(
                             onDragStart = {
+                                browser.cancelAutoFoldPill()
                                 axis = 0
                                 rawDragX = 0f
                                 rawDragY = 0f
@@ -218,6 +221,9 @@ fun PillBar(
                                 rawDragY = 0f
                                 walkHeading = null
                                 axis = 0
+                                if (!browser.pillFolded && !browser.showingTabs) {
+                                    browser.scheduleAutoFoldPill(2500L)
+                                }
                             },
                             onDragCancel = {
                                 dragging = false
@@ -225,6 +231,9 @@ fun PillBar(
                                 rawDragY = 0f
                                 walkHeading = null
                                 axis = 0
+                                if (!browser.pillFolded) {
+                                    browser.scheduleAutoFoldPill(2500L)
+                                }
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -249,7 +258,7 @@ fun PillBar(
                         },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (folded) browser.unfoldPill()
+                            if (folded) browser.unfoldPill(autoFold = false) else browser.cancelAutoFoldPill()
                             browser.holding = true
                         }
                     ),

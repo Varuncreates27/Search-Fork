@@ -9,7 +9,7 @@
 Built-in universal ad & YouTube ad blocking (11,370 built-in upstream domains + live HaGeZi Multi-Light filter sync to ~86,000+ rules), Cookie & App-Nag Auto-Blocker, Background Audio / YouTube Play (across tabs & screen-locked with Auto Audio-Only mode & Sidebar What's Playing), Universal Video Assistant, Real-Book **Book Session** (Live Highlights, True AMOLED toggle, PDF & Offline Books), 3D Page-Turn Reading Queue, Spaces, 4 tab layouts, Biometric Private Tabs, Zero-Data **Ghost Mode**, 1-tap Paste & Go, and Potato-Phone Adaptive Optimization — packed into a **1.44 MB** APK (`2.63 MB` on disk) that stays 100% local on your device.
 
 [![Platform](https://img.shields.io/badge/Android-8.0%2B_(API_26%E2%80%9335)-111111?style=flat-square&logo=android&logoColor=white)](https://github.com/Varuncreates27/Search-Fork/releases)
-[![Version](https://img.shields.io/badge/Version-1.0.3-111111?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.4-111111?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
 [![APK Size](https://img.shields.io/badge/R8_APK-1.44_MB-5B4B9E?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
 [![Extracted](https://img.shields.io/badge/On_Disk-2.63_MB-333333?style=flat-square)](https://github.com/Varuncreates27/Search-Fork/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Varuncreates27/Search-Fork/build-apk.yml?branch=main&label=R8%20Release%20APK&style=flat-square)](https://github.com/Varuncreates27/Search-Fork/actions)
@@ -135,7 +135,7 @@ Built-in universal ad & YouTube ad blocking (11,370 built-in upstream domains + 
 
 ## Download
 
-- **Latest Release APK (`1.44 MB` R8 release / `2.63 MB` extracted):** Download `Search-v1.0.3.apk` directly from the [**Releases**](https://github.com/Varuncreates27/Search-Fork/releases) page.
+- **Latest Release APK (`1.44 MB` R8 release / `2.63 MB` extracted):** Download `Search-v1.0.4.apk` directly from the [**Releases**](https://github.com/Varuncreates27/Search-Fork/releases) page.
 - **Automated Cloud Builds:** Every commit to `main` builds a shrunk, R8-optimized `Search.apk` via [**GitHub Actions**](https://github.com/Varuncreates27/Search-Fork/actions).
 
 ---
@@ -216,7 +216,7 @@ app/src/main/java/com/search/browser/
 | :--- | :--- |
 | **App Name** | Search |
 | **Package ID** | `com.search.browser` |
-| **Version** | `1.0.3` (`versionCode = 4`) |
+| **Version** | `1.0.4` (`versionCode = 5`) |
 | **Release APK Size** | `1.44 MB` (R8 full-mode + resource shrinking) |
 | **Extracted Size** | `2.63 MB` (`extractNativeLibs="false"`, zero duplicated `.so` libs) |
 | **Minimum Android** | Android 8.0 Oreo (`minSdk = 26`) |

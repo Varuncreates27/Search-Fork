@@ -99,9 +99,27 @@ fun DownloadsSheet(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
                                 .clickable {
-                                    try {
-                                        context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-                                    } catch (_: Exception) {
+                                    var opened = false
+                                    if (rec.downloadManagerId > 0L) {
+                                        try {
+                                            val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as DownloadManager
+                                            val fileUri = dm.getUriForDownloadedFile(rec.downloadManagerId)
+                                            if (fileUri != null) {
+                                                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(fileUri, rec.mimeType.ifBlank { "*/*" })
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                context.startActivity(viewIntent)
+                                                opened = true
+                                            }
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                    if (!opened) {
+                                        try {
+                                            context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                                        } catch (_: Exception) {
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),

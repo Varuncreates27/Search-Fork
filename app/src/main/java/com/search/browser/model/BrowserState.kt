@@ -15,9 +15,9 @@ import android.os.Environment
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
+import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
-import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebStorage
@@ -45,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -288,6 +289,7 @@ class BrowserState(
     private var duskWarningJob: Job? = null
     private var suggestJob: Job? = null
     private var sessionSaveJob: Job? = null
+    private var autoFoldPillJob: Job? = null
 
     val activeSpace: Space
         get() = spaces.firstOrNull { it.id == activeSpaceId } ?: spaces.firstOrNull() ?: Space.first()
@@ -390,9 +392,10 @@ class BrowserState(
                     if (tab.id != activeId) return
                     bumpBackdrop()
                     if (editing || showingTabs || holding || zapping != null) return
-                    if (scrollY <= 12) {
+                    // Re-open the pill & side buttons when scrolled back to the very top
+                    if (dy < 0 && scrollY <= 12) {
                         scrollAccum = 0
-                        if (pillFolded) pillFolded = false
+                        if (pillFolded) unfoldPill()
                         return
                     }
                     // Hysteresis prevents per-pixel Compose recomposition during 120Hz scroll
@@ -401,10 +404,8 @@ class BrowserState(
                     }
                     scrollAccum += dy
                     if (!pillFolded && scrollAccum > 48) {
+                        cancelAutoFoldPill()
                         pillFolded = true
-                        scrollAccum = 0
-                    } else if (pillFolded && scrollAccum < -28) {
-                        pillFolded = false
                         scrollAccum = 0
                     }
                 }
@@ -415,6 +416,9 @@ class BrowserState(
                         if (sites.prefs(url).alwaysTranslate == true && !url.contains("translate.google.com")) {
                             translatePage(tab)
                         }
+                    }
+                    if (tab.id == activeId && !tab.isBlank && !pillFolded && autoFoldPillJob?.isActive != true) {
+                        scheduleAutoFoldPill(2500L)
                     }
                     tab.captureSnapshot(force = true)
                     trimSnapshots()
@@ -827,9 +831,50 @@ class BrowserState(
         return "https://" + url.removePrefix("http://")
     }
 
-    fun unfoldPill() {
+    fun unfoldPill(autoFold: Boolean = true) {
+        cancelAutoFoldPill()
         pillFolded = false
         scrollAccum = 0
+        if (autoFold) scheduleAutoFoldPill(2500L)
+    }
+
+    fun cancelAutoFoldPill() {
+        autoFoldPillJob?.cancel()
+        autoFoldPillJob = null
+    }
+
+    private fun canAutoFoldPill(): Boolean {
+        val tab = active ?: return false
+        if (tab.isBlank) return false
+        return !editing &&
+            !showingTabs &&
+            !holding &&
+            zapping == null &&
+            !finding &&
+            !phoneSidebarOpen &&
+            !settingsOpen &&
+            !bookmarksOpen &&
+            !historyOpen &&
+            !downloadsOpen &&
+            !siteSheetOpen &&
+            !styleEditorOpen &&
+            peek == null &&
+            !bookDownloadOpen &&
+            !videoAssistantOpen &&
+            !queueReaderOpen &&
+            fullscreenView == null
+    }
+
+    fun scheduleAutoFoldPill(delayMs: Long = 2500L) {
+        autoFoldPillJob?.cancel()
+        if (active?.isBlank != false) return
+        autoFoldPillJob = scope.launch {
+            delay(delayMs)
+            if (!pillFolded && canAutoFoldPill()) {
+                pillFolded = true
+                scrollAccum = 0
+            }
+        }
     }
 
     // --- Spaces ---
@@ -1101,6 +1146,7 @@ class BrowserState(
         if (!url.isNullOrBlank()) {
             ensureWebView(tab)
             editing = false
+            scheduleAutoFoldPill(2500L)
         } else if (openField) {
             typed = ""
             offers = emptyList()
@@ -1137,6 +1183,7 @@ class BrowserState(
             settingsOpen = false
             bookmarksOpen = false
             unfoldPill()
+            scheduleAutoFoldPill(2500L)
         } else {
             newTab(isPrivate = false, openField = false, url = url)
         }
@@ -1193,7 +1240,10 @@ class BrowserState(
         videoAssistantOpen = false
         bookDownloadOpen = false
         unfoldPill()
-        if (!tab.isBlank) ensureWebView(tab)
+        if (!tab.isBlank) {
+            ensureWebView(tab)
+            scheduleAutoFoldPill(2500L)
+        }
         trimBackgroundWebViews()
         scheduleSessionSave()
     }
@@ -1330,7 +1380,7 @@ class BrowserState(
         // Open blank so user can search immediately; current page URL & clipboard link show right above pill
         typed = ""
         clipboardUrl = readClipboardUrl()
-        unfoldPill()
+        unfoldPill(autoFold = false)
         editing = true
         updateSuggestions("")
     }
@@ -1354,6 +1404,9 @@ class BrowserState(
         searches = emptyList()
         matchedCommands = emptyList()
         matchedShortcut = null
+        if (!pillFolded && active?.isBlank == false) {
+            scheduleAutoFoldPill(2500L)
+        }
     }
 
     fun onTypedChanged(next: String) {
@@ -1483,6 +1536,7 @@ class BrowserState(
         matchedCommands = emptyList()
         matchedShortcut = null
         unfoldPill()
+        scheduleAutoFoldPill(2500L)
         scheduleSessionSave()
     }
 
@@ -2258,12 +2312,49 @@ class BrowserState(
         contentDisposition: String,
         mimeType: String
     ) {
+        if (url.startsWith("data:", ignoreCase = true)) {
+            saveDataUrlDownload(url, contentDisposition, mimeType)
+            return
+        }
+        val referer = active?.address
+        val initial = DownloadResolver.resolveLocal(url, contentDisposition, mimeType)
+        if (!initial.needsRemoteProbe) {
+            dispatchDownloadManager(initial, userAgent, referer)
+            return
+        }
+        // Probe redirects / Content-Disposition / Content-Type / magic bytes off-main-thread
+        // so redirected links and generic octet-stream endpoints keep their true filename & extension.
+        val cookies = CookieManager.getInstance().getCookie(url)
+        scope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                DownloadResolver.probeRemoteAndResolve(
+                    url = url,
+                    userAgent = userAgent,
+                    cookies = cookies,
+                    referer = referer,
+                    initialDisposition = contentDisposition,
+                    initialMime = mimeType
+                )
+            }
+            dispatchDownloadManager(resolved, userAgent, referer)
+        }
+    }
+
+    private fun dispatchDownloadManager(
+        resolved: DownloadResolver.ResolvedDownload,
+        userAgent: String,
+        referer: String?
+    ) {
         try {
-            val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            val request = DownloadManager.Request(Uri.parse(url)).apply {
-                setMimeType(mimeType)
-                addRequestHeader("User-Agent", userAgent)
-                val cookies = CookieManager.getInstance().getCookie(url)
+            val filename = DownloadResolver.sanitizeFilename(resolved.filename)
+            val request = DownloadManager.Request(Uri.parse(resolved.finalUrl)).apply {
+                // Only set MIME when Android's MimeTypeMap agrees with the extension so
+                // Scoped Storage / MediaStore never renames ".apk" or other files to ".bin"
+                resolved.requestMimeType?.let { setMimeType(it) }
+                if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
+                if (!referer.isNullOrBlank()) addRequestHeader("Referer", referer)
+                val cookies = CookieManager.getInstance().getCookie(resolved.finalUrl)
+                    ?: CookieManager.getInstance().getCookie(referer)
                 if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
                 setTitle(filename)
                 setDescription("Downloading with Search")
@@ -2271,11 +2362,61 @@ class BrowserState(
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
             }
             val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
-            downloads.record(filename, url, mimeType)
+            val dmId = dm.enqueue(request)
+            downloads.record(filename, resolved.finalUrl, resolved.recordMimeType, dmId)
             say("Downloading $filename")
         } catch (_: Exception) {
             say("Couldn't start download")
+        }
+    }
+
+    private fun saveDataUrlDownload(
+        dataUrl: String,
+        contentDisposition: String,
+        mimeType: String
+    ) {
+        scope.launch {
+            val savedName = withContext(Dispatchers.IO) {
+                try {
+                    val comma = dataUrl.indexOf(',')
+                    if (comma <= 5) return@withContext null
+                    val meta = dataUrl.substring(5, comma)
+                    val payload = dataUrl.substring(comma + 1)
+                    val isBase64 = meta.contains(";base64", ignoreCase = true)
+                    val dataMime = meta.substringBefore(';').trim().ifBlank { mimeType }
+                    val bytes = if (isBase64) {
+                        Base64.decode(payload, Base64.DEFAULT)
+                    } else {
+                        Uri.decode(payload).toByteArray(Charsets.UTF_8)
+                    }
+                    val parsed = DownloadResolver.resolveLocal("https://local/download", contentDisposition, dataMime)
+                    val filename = DownloadResolver.sanitizeFilename(parsed.filename)
+                    val recordMime = parsed.recordMimeType
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                            parsed.requestMimeType?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        val uri = appContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: return@withContext null
+                        appContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    } else {
+                        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        dir.mkdirs()
+                        FileOutputStream(File(dir, filename)).use { it.write(bytes) }
+                    }
+                    filename to recordMime
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (savedName != null) {
+                downloads.record(savedName.first, "data://download", savedName.second)
+                say("Saved ${savedName.first}")
+            } else {
+                say("Couldn't save file")
+            }
         }
     }
 

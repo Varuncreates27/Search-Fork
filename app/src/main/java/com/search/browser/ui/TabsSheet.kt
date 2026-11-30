@@ -26,16 +26,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -102,7 +108,8 @@ import com.search.browser.model.TabViewMode
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TabsSheet(
-    browser: BrowserState
+    browser: BrowserState,
+    tabsBackdrop: LiquidBackdropState = rememberLiquidBackdropState()
 ) {
     val palette = LocalSearchPalette.current
     val curSpace = browser.activeSpaceId
@@ -127,7 +134,6 @@ fun TabsSheet(
     var expandedFolder by remember { mutableStateOf<PinFolder?>(null) }
     var creatingGroupForTab by remember { mutableStateOf<Tab?>(null) }
 
-    val tabsBackdrop = rememberLiquidBackdropState()
     val density = LocalDensity.current
     val bottomDockClearance = if (!browser.privateView && pinned.isNotEmpty()) 136.dp else 78.dp
     val menuBackdropBlurDp by animateDpAsState(
@@ -146,7 +152,11 @@ fun TabsSheet(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.ground)
-            .then(if (!browser.prefs.showStatusBar) Modifier.statusBarsPadding() else Modifier)
+            .windowInsetsPadding(
+                WindowInsets.statusBars
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
             .navigationBarsPadding()
     ) {
         // Layer 1: Scrolling Spaces + Tab Cards backdrop source (opaque ground inside sourceLayer prevents any blur/shadow cutout artifacts)
@@ -165,7 +175,8 @@ fun TabsSheet(
                 .liquidBackdropSource(
                     state = tabsBackdrop,
                     isDark = palette.isDark,
-                    blurRadius = 18.dp,
+                    blurRadius = if (browser.isLowRamDevice) 14.dp else 18.dp,
+                    refreshKey = -1,
                     backdropColor = palette.ground
                 )
                 .background(palette.ground)
